@@ -1,0 +1,172 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  # The release runs this same workflow before it builds anything (release.yml).
+  workflow_call:
+
+permissions:
+  contents: read
+
+# buildx notes the push event in every build: the pusher's address, each commit's author and
+# message. Without these two, the job's log prints it and an artifact keeps it, and on a public
+# repository anyone reads both.
+env:
+  BUILDX_METADATA_PROVENANCE: disabled
+  DOCKER_BUILD_RECORD_UPLOAD: false
+
+# The apps, the shared parts and the gate start together on every push: none waits for another
+# (docs/DESIGN.md#build-and-release). Every build goes through docker-bake.hcl, from the checked-out
+# tree, each target in a scope of the Actions cache of its own.
+jobs:
+  # Each app from its own directory: its tests and mypy in its own image, which holds the app and
+  # its declared parts alone (check 2); its image; then check 4 on that image.
+  app:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: operator
+            targets: operator,operator-test
+          - app: receiver
+            targets: receiver,receiver-test
+          - app: broker
+            targets: broker,broker-test
+          - app: runner-claude-agent
+            targets: runner-claude-agent,runner-claude-agent-test
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Test and build the ${{ matrix.app }} image
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          CACHE: gha
+          TAG: ci
+        with:
+          source: .
+          files: docker-bake.hcl
+          targets: ${{ matrix.targets }}
+          load: true
+      - name: Check 4 -- the image holds its app's own code and its parts', nothing else
+        run: sh docker/check-image.sh "${{ matrix.app }}" "ghcr.io/agentic-operator/${{ matrix.app }}:ci"
+
+  # Each shared part's tests and mypy, in an image holding it and its declared parts alone.
+  part:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [common, kube, providers]
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Test the ${{ matrix.part }} part
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          CACHE: gha
+        with:
+          source: .
+          files: docker-bake.hcl
+          targets: ${{ matrix.part }}-test
+
+  # What spans the apps: lint, the end-to-end suite's types, the top-level tests (checks 1 and 3,
+  # the seams, the chart and the docs among them), the decision policy's tests, helm lint.
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Everything runs inside the project's dev container (no host installs), mirroring `task ci`.
+      - name: Build the dev image
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          CACHE: gha
+          TAG: ci
+        with:
+          source: .
+          files: docker-bake.hcl
+          targets: dev
+          load: true
+
+      # Check 1 reads bake's own resolution of the bake file (tests/test_isolation.py).
+      - name: Resolve the bake file
+        run: mkdir -p out && CACHE=gha docker buildx bake --print apps tests e2e > out/bake.json
+
+      - name: ruff + mypy (e2e) + the top-level tests
+        run: |
+          docker run --rm -v "$PWD":/work -w /work agentic-operator-dev:ci \
+            sh -c "ruff check . && mypy e2e && pytest -q"
+
+      # The decision policy's Rego, with the OPA build the chart runs (copied into the dev image).
+      - name: opa check + opa test
+        run: |
+          P=deploy/chart/agentic-operator/files/policy
+          docker run --rm -v "$PWD":/work -w /work agentic-operator-dev:ci sh -c "
+            opa check --strict $P/engine.rego $P/validate.rego tests/policy &&
+            opa test agentic.catalog:$P/catalog.yaml agentic.flow:$P/default-flow.yaml \
+              $P/engine.rego $P/validate.rego tests/policy"
+
+      - name: Set up Helm
+        uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+
+      - name: helm lint
+        run: helm lint deploy/chart/agentic-operator
+
+  # The whole product on a throwaway k3s, with a mocked GitLab and a mocked Claude API (e2e/,
+  # docs/DESIGN.md#build-and-release): the chart, RBAC, the network policies, the broker in the
+  # path, and the receiver, operator and runner talking to each other. Once the gate and the
+  # app jobs have passed. A release calls this workflow, so it waits for this job too. A pull
+  # request from a branch of this repository already ran it on its push; a fork's runs here.
+  e2e:
+    needs: [gate, app]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The images, the driver and the mocks, at the same time, tagged as task e2e tags them
+      # and never pushed: from the layers the app jobs have just cached, a read from the cache, not
+      # a second round of builds. A cache that has lost them builds from source, as the release
+      # does.
+      - name: Build the images
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          CACHE: gha
+          TAG: e2e
+        with:
+          source: .
+          files: docker-bake.hcl
+          targets: e2e
+          load: true
+
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+        with:
+          version: 3.55.0
+
+      - name: The end-to-end suite
+        run: task e2e E2E_BUILD=false
+
+      # The records and logs, never the stack's tokens or kubeconfig (stack.json, k3s/).
+      - name: Keep the run's records
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-mocked
+          path: |
+            out/e2e/mocked/junit.xml
+            out/e2e/mocked/report.json
+            out/e2e/mocked/summary.md
+            out/e2e/mocked/compose.log
+            out/e2e/mocked/dumps/
+          if-no-files-found: ignore
+      - name: Summarise the run
+        if: always()
+        run: cat out/e2e/mocked/summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true

@@ -1,0 +1,81 @@
+{{- /*
+The flow is checked before Helm or ArgoCD changes anything (README.md#validation): a
+pre-install/pre-upgrade hook, which ArgoCD runs as PreSync. A flow with any error fails the
+install or the sync, prints every problem in this Job's log, and leaves the running flow as it
+was. It has its own copy of the policy: at this point the chart's ConfigMap still holds the old
+flow, or does not exist yet.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agentic-operator.fullname" . }}-policy-check
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: policy-check
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-1"
+    # Not hook-succeeded: ArgoCD may delete a passive hook resource before the Job mounts it.
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  {{- include "agentic-operator.policyData" . | nindent 2 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "agentic-operator.fullname" . }}-policy-check
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: policy-check
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    # Kept when it fails, so its log -- the list of what is wrong -- can be read.
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        {{- include "agentic-operator.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: policy-check
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: {{ include "agentic-operator.opaImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # Exits non-zero, printing every problem, when the flow has any.
+          args:
+            - eval
+            - --fail-defined
+            - --format=pretty
+            - --data=agentic.catalog:/policy/catalog.yaml
+            - --data=agentic.flow:/policy/flow.yaml
+            - --data=/policy/engine.rego
+            - --data=/policy/validate.rego
+            - data.agentic.validate.messages[_]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            {{- toYaml .Values.policy.resources | nindent 12 }}
+          volumeMounts:
+            - name: policy
+              mountPath: /policy
+              readOnly: true
+      volumes:
+        - name: policy
+          configMap:
+            name: {{ include "agentic-operator.fullname" . }}-policy-check

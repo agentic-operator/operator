@@ -1,0 +1,156 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "agentic-operator.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: operator
+spec:
+  replicas: {{ .Values.operator.replicas }}
+  revisionHistoryLimit: {{ .Values.operator.revisionHistoryLimit }}
+  # Never two operators at once. A rolling update briefly runs the old and the new side by side,
+  # and under two different flows they could decide one event two ways and start two turns on
+  # one volume.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "agentic-operator.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: operator
+  template:
+    metadata:
+      labels:
+        {{- include "agentic-operator.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: operator
+      annotations:
+        # A changed flow rolls the pod: OPA loads the policy once, with no hot reload.
+        checksum/policy: {{ include (print $.Template.BasePath "/policy.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccounts.operator }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: operator
+          image: {{ include "agentic-operator.operatorImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - kopf
+            - run
+            - -m
+            - agentic_operator.operator.main
+            - --standalone
+            - --liveness=http://0.0.0.0:8080/healthz
+            {{- if .Values.operator.watchNamespaces }}
+            {{- range splitList "," .Values.operator.watchNamespaces }}
+            - --namespace={{ . | trim }}
+            {{- end }}
+            {{- else }}
+            - --all-namespaces
+            {{- end }}
+          env:
+            # The AgentRuntime a workspace that names none runs in: the chart's own.
+            - name: DEFAULT_RUNTIME
+              value: {{ include "agentic-operator.defaultRuntime" . | quote }}
+            # The model gateway's Service, which each turn's pod finds by the variables
+            # Kubernetes sets for it; the Secret the operator writes the gateway's configuration
+            # to; and where the gateway sends Anthropic's calls (empty: Anthropic's API). The
+            # operator does not start without the first two.
+            - name: GATEWAY_SERVICE
+              value: {{ include "agentic-operator.gatewayName" . | quote }}
+            - name: GATEWAY_CONFIG_SECRET
+              value: {{ printf "%s-config" (include "agentic-operator.gatewayName" .) | quote }}
+            - name: GATEWAY_UPSTREAM
+              value: {{ .Values.gateway.anthropicBaseUrl | quote }}
+            # The broker's Service, which each turn's pod finds by the variables Kubernetes sets
+            # for it. The operator does not start without it.
+            - name: BROKER_SERVICE
+              value: {{ include "agentic-operator.brokerName" . | quote }}
+            - name: DEFAULT_STORAGE_CLASS
+              value: {{ .Values.storageClass | quote }}
+            - name: WORKFLOW_ADVANCE
+              value: {{ (.Values.workflow).advance | default "" | quote }}
+            # The OPA beside this container, which holds the decision policy (README.md#the-decision-flow).
+            - name: OPA_URL
+              value: "http://127.0.0.1:8181"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          ports:
+            - name: health
+              containerPort: 8080
+            - name: readiness
+              containerPort: 8081
+          livenessProbe:
+            # Process-level: is kopf's event loop alive. Does NOT reflect watch/API health.
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            # Actively verifies the operator can reach + is authorized on the Kubernetes API
+            # (list CRDs + its CRs). A broken API connection -> NotReady/Degraded, not silent-green.
+            httpGet:
+              path: /readyz
+              port: readiness
+            initialDelaySeconds: 5
+            periodSeconds: 15
+            timeoutSeconds: 6
+            failureThreshold: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            {{- toYaml .Values.operator.resources | nindent 12 }}
+        # The decision policy's OPA. Its API listens on localhost only, so only the operator can
+        # ask it and nothing outside the pod can query it or replace the policy; the kubelet's
+        # probes get health and metrics alone, on their own port.
+        - name: opa
+          image: {{ include "agentic-operator.opaImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - run
+            - --server
+            - --addr=127.0.0.1:8181
+            - --diagnostic-addr=0.0.0.0:8282
+            - --log-level=error
+            - agentic.catalog:/policy/catalog.yaml
+            - agentic.flow:/policy/flow.yaml
+            - /policy/engine.rego
+            - /policy/validate.rego
+          ports:
+            - name: opa-health
+              containerPort: 8282
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: opa-health
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: opa-health
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            {{- toYaml .Values.policy.resources | nindent 12 }}
+          volumeMounts:
+            - name: policy
+              mountPath: /policy
+              readOnly: true
+      volumes:
+        - name: policy
+          configMap:
+            name: {{ include "agentic-operator.fullname" . }}-policy

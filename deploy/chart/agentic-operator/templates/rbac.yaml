@@ -1,0 +1,221 @@
+{{- if .Values.rbac.create }}
+# --- Operator: cluster-scoped. Reads the Secrets a workspace names: to check they exist, the
+# tokens it calls the tracker and the code host with, and the key it signs comments with. Runner
+# Jobs get the model key by secretKeyRef, and nothing else. ---------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "agentic-operator.fullname" . }}-operator
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["agentic-operator.github.io"]
+    resources: ["agentconversations", "agentworkspaces", "agentroles"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: ["agentic-operator.github.io"]
+    resources: ["agentconversations/status", "agentworkspaces/status"]
+    verbs: ["get", "patch", "update"]
+  # The operator checks that every AgentSkill a workspace lists exists (SkillsResolvable).
+  # Read only: nothing in the operator writes or watches one.
+  - apiGroups: ["agentic-operator.github.io"]
+    resources: ["agentskills"]
+    verbs: ["get"]
+  # The AgentRuntime a turn runs in (README.md#runtimes), read when the turn is prepared and when
+  # the workspace is checked (RuntimeResolvable). Runtimes are the cluster admins' to write.
+  - apiGroups: ["agentic-operator.github.io"]
+    resources: ["agentruntimes"]
+    verbs: ["get"]
+  # kopf lists/watches CRDs cluster-wide at startup to resolve its resource handlers.
+  # Without this the operator starts and passes health checks but never establishes any
+  # watch, so no CR is ever reconciled (silent degradation).
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["list", "watch"]
+  # The operator validates that every Secret a workspace references resolves, and reports it
+  # as the SecretsResolvable condition. Without this it gets 403 on every read and reports a
+  # correctly configured cluster as broken.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  # A turn's Job that failed before its runner reported: its pod says what killed it -- the
+  # memory limit, an eviction -- which the issue is told. Read only.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "agentic-operator.fullname" . }}-operator
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "agentic-operator.fullname" . }}-operator
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.serviceAccounts.operator }}
+    namespace: {{ .Release.Namespace }}
+---
+# --- Receiver: namespaced. Reads workspaces + secrets, creates/pokes conversations. ----------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "agentic-operator.fullname" . }}-receiver
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["agentic-operator.github.io"]
+    resources: ["agentworkspaces"]
+    verbs: ["get", "list"]
+  - apiGroups: ["agentic-operator.github.io"]
+    resources: ["agentconversations"]
+    # delete: a resolved work item takes its conversation with it, and the PVC and Jobs
+    # follow via ownerReferences.
+    verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "agentic-operator.fullname" . }}-receiver
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "agentic-operator.fullname" . }}-receiver
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.serviceAccounts.receiver }}
+    namespace: {{ .Release.Namespace }}
+---
+# --- Operator: namespaced too, for each turn's input. A Secret per turn -- it holds the issue's
+# text and the role's agentOptions -- written before its Job, read back when the turn ends,
+# deleted once its comment is posted (docs/DESIGN.md#turns). Only here, where the runners run
+# (#14): the ClusterRole above reads Secrets everywhere and writes none. ----------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "agentic-operator.fullname" . }}-operator-turns
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+rules:
+  # update: an input left by a conversation of the same name, still being deleted, is replaced;
+  # and the model gateway's configuration, rewritten whenever an issue opens or closes.
+  # list: every issue's model key, by its label, for that configuration (operator/gateway.py).
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "get", "list", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "agentic-operator.fullname" . }}-operator-turns
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "agentic-operator.fullname" . }}-operator-turns
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.serviceAccounts.operator }}
+    namespace: {{ .Release.Namespace }}
+---
+# --- Runner: nothing. A turn's pod gets no token the API server takes (common/jobs.py): its
+# git, its skills and its report go through the broker. The role ServiceAccounts in
+# serviceAccounts.roles keep only what an admin binds to them (#29). --------------------------
+#
+# --- Broker: namespaced, where the runners run. To learn which turn a pod is: the pod, its Job,
+# the conversation, its workspace and the step's role. To forward a turn's git: the workspace's
+# code host token, by the name the workspace gives -- so resourceNames cannot narrow it, the
+# reach the receiver has (#2). To write a turn's report: the conversation's status, which it
+# patches as status.lastTurn alone (broker/report.py). -----------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "agentic-operator.brokerName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get"]
+  - apiGroups: ["agentic-operator.github.io"]
+    resources: ["agentconversations", "agentworkspaces", "agentroles", "agentskills"]
+    verbs: ["get"]
+  - apiGroups: ["agentic-operator.github.io"]
+    resources: ["agentconversations/status"]
+    verbs: ["patch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "agentic-operator.brokerName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "agentic-operator.brokerName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.serviceAccounts.broker }}
+    namespace: {{ .Release.Namespace }}
+---
+# --- Broker: the one rule that cannot be namespaced. A TokenReview is cluster-scoped; it lets
+# the broker ask whom a token was issued to, and use none it is shown. --------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "agentic-operator.brokerName" . }}-tokenreview
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "agentic-operator.brokerName" . }}-tokenreview
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "agentic-operator.brokerName" . }}-tokenreview
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.serviceAccounts.broker }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

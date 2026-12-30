@@ -1,0 +1,134 @@
+# The end-to-end stack (docs/DESIGN.md#the-end-to-end-suite), started by
+# e2e/stack.sh for task e2e (profile mocked) and task e2e-live (profile live). Every service is
+# on one network at a fixed address, so a URL is the same from the cluster, the code hosts and
+# the driver. E2E_NET picks the /24; set it when Docker says the address pool overlaps.
+#
+# One host is on a network of its own, "outside", at an address no private range holds: S29's
+# web fetch reaches it through the broker, which refuses private addresses. The k3s node is on
+# both, so a pod's packets reach it as they would the internet. E2E_OUTSIDE_NET picks its /24.
+name: agentic-e2e
+
+networks:
+  e2e:
+    ipam:
+      config:
+        - subnet: ${E2E_NET:-172.31.250}.0/24
+  outside:
+    ipam:
+      config:
+        - subnet: ${E2E_OUTSIDE_NET:-11.250.0}.0/24
+
+services:
+  k3s:
+    image: rancher/k3s:v1.37.2-k3s1
+    privileged: true
+    # sync-frequency: a Secret the operator rewrites reaches a pod's volume within seconds, not
+    # the kubelet's default minute -- each new issue's key, in the model gateway's file. The
+    # suite's only tuning of the cluster: a production cluster waits its minute (the runner
+    # waits up to two for its key).
+    command: [server, --disable, traefik, --disable, metrics-server,
+              --kubelet-arg=sync-frequency=5s,
+              --tls-san, k3s, --tls-san, "${E2E_NET:-172.31.250}.10"]
+    environment:
+      K3S_KUBECONFIG_OUTPUT: /output/kubeconfig.yaml
+      K3S_KUBECONFIG_MODE: "666"
+    volumes:
+      - ../out/e2e/${E2E_PROFILE:-mocked}/k3s:/output
+    networks:
+      e2e: {ipv4_address: "${E2E_NET:-172.31.250}.10"}
+      outside: {ipv4_address: "${E2E_OUTSIDE_NET:-11.250.0}.10"}
+
+  # The mocked Claude API: the runners reach it through their roles' ANTHROPIC_BASE_URL, on
+  # 8080, which the test's policy opens to them. It listens on 443 as well -- the one port the
+  # chart's runner policy opens, to public addresses only -- so S1 can show that a private
+  # address on it stays out of reach (e2e/scenarios/test_planning.py). The sysctl lets its
+  # unprivileged user bind 443 inside this container's network namespace, and nowhere else.
+  model:
+    profiles: [mocked]
+    image: agentic-e2e-mocks:e2e
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    command: ["sh", "-c", "uvicorn --factory \"$$E2E_APP\" --host 0.0.0.0 --port 443 & exec uvicorn --factory \"$$E2E_APP\" --host 0.0.0.0 --port 8080"]
+    environment:
+      E2E_APP: e2e.mock.model:from_env
+      E2E_MODEL_KEY: e2e-model-key
+    networks:
+      e2e: {ipv4_address: "${E2E_NET:-172.31.250}.20"}
+
+  # S29's fetched host (e2e/mock/page.py): HTTPS on 443, its certificate the run's own CA's
+  # (e2e/mock/pki.py, made by e2e/stack.sh), at an address on the outside network.
+  fetch:
+    profiles: [mocked]
+    image: agentic-e2e-mocks:e2e
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    command: ["sh", "-c", "exec uvicorn --factory e2e.mock.page:create_app --host 0.0.0.0 --port 443 --ssl-certfile /pki/cert.pem --ssl-keyfile /pki/key.pem"]
+    volumes:
+      - ../out/e2e/${E2E_PROFILE:-mocked}/pki:/pki:ro
+    networks:
+      outside: {ipv4_address: "${E2E_OUTSIDE_NET:-11.250.0}.20"}
+
+  # Two mocked code hosts: S16's workspaces each have their own.
+  gitlab-1:
+    profiles: [mocked]
+    image: agentic-e2e-mocks:e2e
+    environment:
+      E2E_SEED: /seed/gitlab-1.yaml
+      E2E_EXTERNAL_URL: http://${E2E_NET:-172.31.250}.31:8080
+    volumes:
+      - ./seeds:/seed:ro
+    networks:
+      e2e: {ipv4_address: "${E2E_NET:-172.31.250}.31"}
+
+  gitlab-2:
+    profiles: [mocked]
+    image: agentic-e2e-mocks:e2e
+    environment:
+      E2E_SEED: /seed/gitlab-2.yaml
+      E2E_EXTERNAL_URL: http://${E2E_NET:-172.31.250}.32:8080
+    volumes:
+      - ./seeds:/seed:ro
+    networks:
+      e2e: {ipv4_address: "${E2E_NET:-172.31.250}.32"}
+
+  # The live run's code host: GitLab CE, tuned to run in a few GiB. Its root password is its own
+  # random one, made per run and never printed; the suite acts as root through a token made with
+  # gitlab-rails (e2e/stack.sh live-gitlab). It publishes no port: the cluster, the driver and
+  # the runner reach it on the stack's network. It caches no application setting: by default
+  # Sidekiq keeps one for a minute, and a hook sent in that minute after e2e.live.gitlab_ce
+  # allowed local requests was refused ("URL is blocked") and never sent again.
+  gitlab:
+    profiles: [live]
+    image: gitlab/gitlab-ce:19.6.2-ce.0
+    shm_size: 256m
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://${E2E_NET:-172.31.250}.40'
+        gitlab_rails['application_settings_cache_seconds'] = 0
+        puma['worker_processes'] = 0
+        sidekiq['concurrency'] = 5
+        prometheus_monitoring['enable'] = false
+        gitlab_kas['enable'] = false
+    networks:
+      e2e: {ipv4_address: "${E2E_NET:-172.31.250}.40"}
+
+  # Runs the live projects' pipelines (S7) with the shell executor: no container gets the
+  # Docker socket. Registered by e2e/stack.sh once GitLab is up.
+  gitlab-runner:
+    profiles: [live]
+    image: gitlab/gitlab-runner:v19.6.1
+    networks:
+      e2e: {ipv4_address: "${E2E_NET:-172.31.250}.41"}
+
+  # Sets the cluster up and runs the scenarios (`docker compose run --rm driver ...`).
+  driver:
+    profiles: [driver]
+    image: agentic-operator-dev:e2e
+    working_dir: /work
+    environment:
+      E2E_NET: ${E2E_NET:-172.31.250}
+      E2E_OUTSIDE_NET: ${E2E_OUTSIDE_NET:-11.250.0}
+      E2E_PROFILE: ${E2E_PROFILE:-mocked}
+    volumes:
+      - ..:/work
+    networks: [e2e]

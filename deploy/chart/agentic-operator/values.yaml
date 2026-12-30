@@ -1,0 +1,193 @@
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  # This project's images, public. A fork's release writes the fork's own registry here when it
+  # packages the chart. Installing from a git checkout, set image.tag to a release: the chart's
+  # own version there is a placeholder no image has.
+  registry: ghcr.io/agentic-operator
+  tag: ""                # defaults to .Chart.AppVersion when empty
+  pullPolicy: IfNotPresent
+  # Each app's own image, built from its own directory (docs/DESIGN.md#build-and-release):
+  # {registry}/{name}:{tag}. OPA's and the model gateway's are their makers' own, public, at the
+  # builds the chart pins: not values.
+  operator: operator
+  receiver: receiver
+  broker: broker
+  runner: runner-claude-agent
+
+# Pull secrets for private images: a runtime's of your own (README.md#runtimes), or these from a
+# registry of yours. Attached to the ServiceAccounts, so the operator-created runner Jobs inherit
+# them too. Create the Secret out-of-band (ESO/SealedSecrets).
+imagePullSecrets: []
+  # - name: registry-pull
+
+operator:
+  replicas: 1
+  # ReplicaSets Kubernetes keeps for rollback after a rollout. The default of 10 keeps nine
+  # dead ReplicaSets per Deployment, which is noise in `kubectl get rs` and in ArgoCD's tree
+  # for a component nobody rolls back by hand. Raise it if you need deeper rollback history.
+  revisionHistoryLimit: 2
+  # Empty = watch all namespaces. Set one namespace, or a comma-separated list, to scope it.
+  watchNamespaces: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+receiver:
+  replicas: 1
+  # ReplicaSets Kubernetes keeps for rollback after a rollout. The default of 10 keeps nine
+  # dead ReplicaSets per Deployment, which is noise in `kubectl get rs` and in ArgoCD's tree
+  # for a component nobody rolls back by hand. Raise it if you need deeper rollback history.
+  revisionHistoryLimit: 2
+  service:
+    type: ClusterIP
+    port: 80
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    host: ""             # e.g. agents.example.com
+    path: /
+    pathType: Prefix
+    tls:
+      enabled: false
+      secretName: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+runner:
+  # The image of the chart's AgentRuntime, claude-agent, which a workspace that names no runtime
+  # runs its turns in (README.md#runtimes). Empty = {registry}/{image.runner}:{tag}: this
+  # release's runner for that agent, runner-claude-agent.
+  image: ""
+
+# The broker (docs/DESIGN.md#the-broker): each turn's git, the workspace's skills, the turn's
+# report and its web fetch go through it, so a runner's pod holds no code host token and cannot
+# call the API server. It runs its own image, image.broker. A restart fails the turns in flight,
+# as turn-errored.
+broker:
+  replicas: 1
+  # ReplicaSets Kubernetes keeps for rollback after a rollout; see operator.revisionHistoryLimit.
+  revisionHistoryLimit: 2
+  # The hosts an agent's web fetch may reach, through the broker: exact names, or "*." for any
+  # subdomain, on 443 and at public addresses only (README.md#network). None by default, which
+  # refuses every fetch. Leave off any host where anyone can post with their own account --
+  # github.com, gitlab.com, pastebins, package registries that take uploads: an agent misled by
+  # an issue could post there what it read.
+  fetchHosts: []
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+# The model gateway (docs/DESIGN.md#the-model-gateway): agentgateway, between every runner and
+# the LLM provider. It holds the provider's key -- no runner does -- and takes each issue's own key,
+# for the issue's models and budget only, counting every call against the issue's cap. One replica:
+# its spend is a SQLite file on a volume kept across an uninstall. The build is the chart's, not a
+# value.
+gateway:
+  # ReplicaSets Kubernetes keeps for rollback after a rollout; see operator.revisionHistoryLimit.
+  revisionHistoryLimit: 2
+  # REQUIRED, Anthropic being the one LLM provider built (README.md#not-built): the Secret, in the
+  # release namespace, holding its API key, and the key within that Secret.
+  anthropicApiKeySecretRef:
+    name: ""
+    key: ""
+  # Where the gateway sends Anthropic's calls: empty is Anthropic's API. A base URL Anthropic's
+  # paths go after (with /v1) points it at a stand-in -- the end-to-end suite's. The gateway's
+  # NetworkPolicy, which no value changes, lets it reach Anthropic's API alone: a stand-in needs
+  # a NetworkPolicy of your own letting the gateway's pod reach it (README.md#network).
+  anthropicBaseUrl: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+# Cluster default RWO StorageClass for conversation PVCs (a workspace may override per-CR).
+# Empty string uses the cluster's default StorageClass.
+storageClass: ""
+
+# How a conversation moves on by itself, for every workspace. A workspace overrides any field
+# in its own spec.workflow; a field it leaves unset follows these. README.md#moving-on-by-itself.
+workflow:
+  # What happens when a plan step's agent reports it done, under the default flow:
+  #   onComment  the next step waits for a comment on the issue (the default)
+  #   automatic  the next step starts as soon as the turn ends, and an approver's approval
+  #              command starts the first step at once
+  # Either way, nothing starts a plan nobody has consented to, and nothing resumes a step that
+  # is blocked or ran out of turns or budget. A flow of your own (policy.flow) may not read it;
+  # the operator then warns at startup that it changes nothing.
+  advance: onComment
+
+# The decision policy (README.md#the-decision-flow). What happens to a conversation next -- after a comment,
+# an approval, a turn ending -- is decided by a flow that OPA evaluates beside the operator. The
+# OPA build is the chart's, not a value (docs/DESIGN.md#the-decision-policy).
+policy:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  # Your flow, in place of the default (files/policy/default-flow.yaml;
+  # README.md#running-your-own-flow). Empty runs the default. It is checked before the deploy changes anything:
+  # a flow with any error stops the install or the sync, and the running flow stays as it was.
+  # Whoever can change this decides who may spend, and on what -- review it as you would RBAC.
+  flow: {}
+
+networkPolicy:
+  # The runner's and the broker's policies. The model gateway's is not here: who reaches it --
+  # runner pods, and the operator, its admin API -- is not a value (README.md#network).
+  # All three hold only on a cluster that enforces NetworkPolicy, as k3s and RKE2 do. Any other
+  # accepts them and ignores them: README.md#check-it-is-ready has a command that tells.
+  enabled: true
+  # The broker must reach the Kubernetes API (to learn which turn calls it, and to write the
+  # turn's report on the AgentConversation); a runner no longer does. A NetworkPolicy cannot
+  # select a Service by name, so the API endpoint has to be given explicitly -- otherwise the
+  # broad private-range exception blocks it and every turn fails at its first call to the
+  # broker. REQUIRED when networkPolicy.enabled is true.
+  #
+  #   kubectl get svc kubernetes -n default                     # ClusterIP, e.g. 10.96.0.1
+  #   kubectl get endpointslices -n default \
+  #     -l kubernetes.io/service-name=kubernetes                # backends,  e.g. 192.0.2.10
+  #
+  # List BOTH: with kube-proxy DNAT, Calico/Canal match the backend endpoint while other CNIs
+  # match the ClusterIP. Ports are restricted, so a node CIDR here only exposes the API port.
+  kubernetesApi:
+    cidrs: []            # e.g. ["10.96.0.1/32", "192.0.2.0/24"]
+    ports: [443, 6443]
+
+# The chart deliberately does NOT create Secrets. Bring them with a secret manager
+# (External Secrets, Sealed Secrets, SOPS) and reference them by name from the AgentWorkspace.
+# The operator reports a missing one as a SecretMissing condition on the workspace rather than
+# failing inside a runner Job. Creating them from values would put credentials in the same git
+# repo GitOps reads, which is exactly the mistake this omission prevents.
+
+rbac:
+  create: true
+
+serviceAccounts:
+  operator: agentic-operator
+  receiver: agentic-receiver
+  broker: agentic-broker
+  # ServiceAccounts created for runner roles (referenced from AgentRole capabilities). The
+  # chart binds them to nothing: a turn's pod mounts no token the API server takes.
+  roles:
+    - role-engineer

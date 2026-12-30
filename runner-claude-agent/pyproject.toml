@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling==1.30.1"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agentic-runner-claude-agent"
+version = "0.1.0"
+description = "The agentic operator's runner for the Claude Agent SDK: one turn of one agent."
+requires-python = ">=3.10,<3.14"
+license = "Apache-2.0"
+authors = [{ name = "Behdad Khoshkhu" }]
+dependencies = [
+  "claude-agent-sdk==0.2.205",
+  "pydantic==2.13.4",
+  "Jinja2==3.1.6",
+]
+
+[project.scripts]
+agentic-runner = "agentic_operator.runner.main:main"
+
+[dependency-groups]
+test = ["pytest==9.1.1", "mypy==2.1.0", "uvicorn==0.49.0"]
+
+# The shared parts this takes, their own parts included: its image installs these and no others,
+# and tests/test_isolation.py holds its imports to them. Never a dependency: no name of ours is
+# ever looked up on an index (docs/DESIGN.md#build-and-release).
+[tool.agentic]
+parts = ["common"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agentic_operator"]
+
+[tool.mypy]
+# The Python its image runs: rpds-py, which claude-agent-sdk brings, has stubs that need 3.12.
+python_version = "3.13"
+strict = true
+explicit_package_bases = true
+mypy_path = "src"
+files = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

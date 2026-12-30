@@ -1,0 +1,473 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agentworkspaces.agentic-operator.github.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  group: agentic-operator.github.io
+  scope: Namespaced
+  names:
+    kind: AgentWorkspace
+    listKind: AgentWorkspaceList
+    plural: agentworkspaces
+    singular: agentworkspace
+    shortNames: [awspace]
+    categories: [agentic]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      # No Approval column: the gate is not implemented, and printing "gate" in
+      # `kubectl get` advertised a control that does not exist. No Active column either: it
+      # read .status.activeConversations, which nothing has ever written. The status
+      # subresource stays -- it is where workspace conditions will go.
+      additionalPrinterColumns:
+        - name: Ready
+          type: boolean
+          jsonPath: .status.ready
+        - name: Operator
+          type: string
+          jsonPath: .status.operatorVersion
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: |
+            An AgentWorkspace binds an issue board (TrackerProvider) and a code host
+            (SCMProvider) to a set of AgentRoles, with triage and budget policy. The operator watches the tracker and drives one
+            AgentConversation per triggered work item.
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [tracker, scm]
+              properties:
+                tracker:
+                  type: object
+                  description: >-
+                    The issue board (TrackerProvider); set exactly one block. Source of the
+                    conversation, of identity, and of authority -- never the code host.
+                  properties:
+                    gitlab:
+                      type: object
+                      properties:
+                        baseUrl:
+                          type: string
+                          default: https://gitlab.com
+                        projectId:
+                          type: string
+                          description: >-
+                            Numeric id or "group/project" path. Webhooks are taken from this
+                            project only; one from another project is dropped and logged. A
+                            path must be updated when the project is renamed, since its hooks
+                            then carry the new path; a numeric id need not be.
+                        tokenSecretRef:
+                          type: object
+                          required: [name, key]
+                          properties:
+                            name: { type: string }
+                            key: { type: string }
+                        webhookSecretRef:
+                          type: object
+                          description: >-
+                            Secret holding the webhook Signing token (GitLab: the "Signing token"
+                            field, whsec_...). Requests are verified by HMAC-SHA256 over the
+                            payload; the legacy plaintext "Secret token" is not accepted.
+                          required: [name, key]
+                          properties:
+                            name: { type: string }
+                            key: { type: string }
+                        operatorAccountIdentifier:
+                          type: string
+                          description: >-
+                            Tracker account identifier that agentic-operator itself posts as
+                            (GitLab/GitHub numeric user id, Jira accountId). Comments from this
+                            account never start a turn -- every turn ends by commenting, so
+                            resuming on them would loop indefinitely. Unset disables resume.
+                            Nothing done with this account, or with the one the tracker token
+                            acts as, counts as a person's act: a label or an approval done with
+                            it starts nothing, whatever its role. It must be the account the
+                            tracker token acts as: the operator asks the tracker, and the
+                            OperatorAccountMatchesToken condition says when it is not. After a
+                            change of account, keep the old id until the issues under way are
+                            closed: by it the operator knows its own earlier comments.
+                        requireAttributedTrigger:
+                          type: boolean
+                          default: true
+                          description: >-
+                            Refuse a turn whose trigger cannot be attributed to an account.
+                            Applying the trigger label is an authorising act, so we check who
+                            performed it -- but not every tracker reports that. Leave true on
+                            GitLab and GitHub, which do. Set false only on a tracker that
+                            cannot attribute an action, which accepts the label itself as the
+                            authorisation; that is a deliberate policy choice, not something
+                            the driver decides for you.
+                        authority:
+                          type: object
+                          additionalProperties:
+                            type: string
+                            enum: [none, member, approver, owner]
+                          description: >-
+                            Maps this tracker's own role names onto the operator's four roles:
+                            none (nothing: its comments are not read, by the operator or the
+                            agents), member (may request work), approver (may also
+                            approve a plan), owner (the same as an approver; an owner's own
+                            powers are not built). Keys are the tracker's words, lowercased --
+                            GitLab: admin, owner, maintainer, developer, planner, reporter,
+                            security_manager, guest, minimal_access, no_access; GitHub: admin,
+                            maintain, write, triage, read. Unset uses the driver's conservative default.
+                            Set, it REPLACES that default rather than merging: a role you leave
+                            out is reported as unmapped and granted nothing, so an omission is
+                            visible instead of silently filled in.
+                    github:
+                      type: object
+                      description: >-
+                        ROADMAP PLACEHOLDER. Validates and does nothing: the webhook receiver
+                        accepts GitLab only, and the GitHub driver is a stub (#27).
+                      properties:
+                        baseUrl:
+                          type: string
+                          default: https://api.github.com
+                        repo:
+                          type: string
+                          description: "owner/repo"
+                        tokenSecretRef:
+                          type: object
+                          required: [name, key]
+                          properties:
+                            name: { type: string }
+                            key: { type: string }
+                        webhookSecretRef:
+                          type: object
+                          description: >-
+                            Secret holding the webhook Signing token (GitLab: the "Signing token"
+                            field, whsec_...). Requests are verified by HMAC-SHA256 over the
+                            payload; the legacy plaintext "Secret token" is not accepted.
+                          required: [name, key]
+                          properties:
+                            name: { type: string }
+                            key: { type: string }
+                        operatorAccountIdentifier:
+                          type: string
+                          description: >-
+                            Tracker account identifier that agentic-operator itself posts as
+                            (GitLab/GitHub numeric user id, Jira accountId). Comments from this
+                            account never start a turn -- every turn ends by commenting, so
+                            resuming on them would loop indefinitely. Unset disables resume.
+                            Nothing done with this account, or with the one the tracker token
+                            acts as, counts as a person's act: a label or an approval done with
+                            it starts nothing, whatever its role. It must be the account the
+                            tracker token acts as: the operator asks the tracker, and the
+                            OperatorAccountMatchesToken condition says when it is not. After a
+                            change of account, keep the old id until the issues under way are
+                            closed: by it the operator knows its own earlier comments.
+                        requireAttributedTrigger:
+                          type: boolean
+                          default: true
+                          description: >-
+                            Refuse a turn whose trigger cannot be attributed to an account.
+                            Applying the trigger label is an authorising act, so we check who
+                            performed it -- but not every tracker reports that. Leave true on
+                            GitLab and GitHub, which do. Set false only on a tracker that
+                            cannot attribute an action, which accepts the label itself as the
+                            authorisation; that is a deliberate policy choice, not something
+                            the driver decides for you.
+                        authority:
+                          type: object
+                          additionalProperties:
+                            type: string
+                            enum: [none, member, approver, owner]
+                          description: >-
+                            Maps this tracker's own role names onto the operator's four roles:
+                            none (nothing: its comments are not read, by the operator or the
+                            agents), member (may request work), approver (may also
+                            approve a plan), owner (the same as an approver; an owner's own
+                            powers are not built). Keys are the tracker's words, lowercased --
+                            GitLab: admin, owner, maintainer, developer, planner, reporter,
+                            security_manager, guest, minimal_access, no_access; GitHub: admin,
+                            maintain, write, triage, read. Unset uses the driver's conservative default.
+                            Set, it REPLACES that default rather than merging: a role you leave
+                            out is reported as unmapped and granted nothing, so an omission is
+                            visible instead of silently filled in.
+                    jira:
+                      type: object
+                      description: >-
+                        ROADMAP PLACEHOLDER. No Jira driver exists; setting this resolves the
+                        tracker to jira and then fails with UnsupportedProviderError.
+                      x-kubernetes-preserve-unknown-fields: true
+                scm:
+                  type: object
+                  description: Code host (SCMProvider) for branches and MRs/PRs; set exactly one block.
+                  properties:
+                    gitlab:
+                      type: object
+                      properties:
+                        baseUrl:
+                          type: string
+                          default: https://gitlab.com
+                        projectId:
+                          type: string
+                        tokenSecretRef:
+                          type: object
+                          required: [name, key]
+                          properties:
+                            name: { type: string }
+                            key: { type: string }
+                    github:
+                      type: object
+                      description: >-
+                        ROADMAP PLACEHOLDER. Validates and does nothing: the webhook receiver
+                        accepts GitLab only, and the GitHub driver is a stub (#27).
+                      properties:
+                        baseUrl:
+                          type: string
+                          default: https://api.github.com
+                        repo:
+                          type: string
+                          description: "owner/repo"
+                        tokenSecretRef:
+                          type: object
+                          required: [name, key]
+                          properties:
+                            name: { type: string }
+                            key: { type: string }
+                triage:
+                  type: object
+                  description: >-
+                    Which AgentRole plans the work. Triage is a role like any other, so its
+                    model comes from seniorityModels and its own modelOverrideByLevel; there
+                    is no model field here. See README.md#planning.
+                  properties:
+                    enabled:
+                      type: boolean
+                      default: true
+                      description: >-
+                        ROADMAP PLACEHOLDER. Nothing reads this. A conversation with no plan
+                        always runs triage, because no other role has anything to work from.
+                    approvalCommand:
+                      type: string
+                      description: >-
+                        The exact comment that approves a plan, e.g. "/go". Unset means no
+                        gate: a written plan starts on a member's comment. Set, it starts only
+                        when an approver -- whoever tracker.<driver>.authority grades so --
+                        comments exactly this, after the operator's latest comment; surrounding
+                        whitespace and case are ignored, anything else in the comment is not
+                        consent. Any other comment sends the plan back to the planner to be
+                        revised, so only this string starts spending. The operator checks the
+                        commenter's role with the tracker token; a refusal starts nothing and
+                        costs nothing. An approval is a yes to the issue's own title and
+                        description too: each step's agent is given them beside its step, as they
+                        stand when its turn starts, an edit made after the approval included.
+                    roleName:
+                      type: string
+                      description: >-
+                        Name of the AgentRole (same namespace) that plans the work. It is the
+                        only role that runs while status.plan is empty, and the only one whose
+                        output is a plan. Triage may staff ANY AgentRole in the namespace --
+                        there is no allow-list; a role declares when it should be involved in
+                        its own triageHints. A plan may not staff the triage role itself.
+                workflow:
+                  type: object
+                  description: >-
+                    This workspace's values for the settings the decision policy's flow reads
+                    (README.md#the-decision-flow), field by field: a field left unset follows the chart's
+                    workflow values, and those default to the behaviour before the setting
+                    existed. What a value does is the flow's; a setting the flow never reads
+                    changes nothing, and the PolicyReadsSettings condition says so. Safety is
+                    not configurable here or anywhere: an unauthorised turn is refused, an
+                    edited thread halts, closing the issue deletes the conversation, and a
+                    dead runner is recorded. See README.md#moving-on-by-itself.
+                  properties:
+                    advance:
+                      type: string
+                      enum: [onComment, automatic]
+                      description: >-
+                        What happens when a plan step's agent reports it done, under the
+                        default flow. onComment: the next step waits for a comment on the
+                        issue. automatic: the next step starts as soon as the turn ends -- and
+                        an approver's approval command starts the first step at once. Either
+                        way, nothing starts a plan nobody has consented to (a comment, or the
+                        approval command when triage.approvalCommand is set), nothing resumes a
+                        step that is blocked or ran out of turns or budget, and every automatic
+                        turn rests on the authority that released the plan: the approver who
+                        said the approval command, or without a gate whoever added the trigger
+                        label. A change applies at the conversation's next decision: its next
+                        turn's end, or a person's next act. Unset: the chart's
+                        workflow.advance, which defaults to onComment.
+                seniorityModels:
+                  type: object
+                  description: >-
+                    Map of seniority level to the model + budget used when a role is staffed at
+                    that level. Levels are defined here ("1"=junior..N by convention; any positive
+                    integer is allowed) and must cover the levels a role declares in
+                    availableLevels. AgentRole entries may override per level.
+                  additionalProperties:
+                    type: object
+                    properties:
+                      model: { type: string }
+                      budget:
+                        type: object
+                        properties:
+                          maxTurns: { type: integer, minimum: 1 }
+                escalation:
+                  type: object
+                  description: >-
+                    ROADMAP PLACEHOLDER. Escalation is designed and not built
+                    (README.md#not-built); nothing reads this. Kept so the shape is settled before the feature
+                    lands, not because it works.
+                  properties:
+                    strategy:
+                      type: string
+                      description: >-
+                        Planned: auto = re-run a step one level up on a budget-cap or
+                        out-of-scope signal. Not enforced today.
+                      enum: [auto, manual]
+                      default: auto
+                conversation:
+                  type: object
+                  properties:
+                    storageClassName:
+                      type: string
+                      description: StorageClass for the per-conversation RWO PVC.
+                    pvcSize:
+                      type: string
+                      default: "5Gi"
+                    baseBranch:
+                      type: string
+                      default: main
+                    branchPrefix:
+                      type: string
+                      default: "agent/issue-"
+                budget:
+                  type: object
+                  properties:
+                    currency:
+                      type: string
+                      default: USD
+                      description: Reporting currency for spend and caps (e.g. USD, EUR).
+                    fxRate:
+                      type: number
+                      default: 1.0
+                      description: Target-currency units per 1 USD, which spend is counted in.
+                    perIssueHardCap:
+                      type: number
+                      description: >-
+                        Total spend allowed on one work item, in `currency`: what the model
+                        gateway counted over every turn of every conversation the issue had --
+                        closing and reopening it does not give its cap again -- and USD 0.01
+                        for each web search its turns reported, which the gateway cannot count.
+                        The model gateway holds the cap, less those searches, on every call
+                        made with the issue's key: the call that crosses it completes, so a
+                        turn overshoots by at most that call, and the next is refused, which
+                        ends the turn as stopped at the cap once the agent stops retrying it
+                        (about three minutes). The agent is given no budget of its own: it
+                        prices calls itself and misprices a model it does not know. No
+                        turn starts once nothing is left, and the issue says so. Unset = no
+                        cap.
+                triggerLabel:
+                  type: string
+                  default: ai-agent
+                  description: >-
+                    Only work items carrying this label are handled (injection containment). Whoever
+                    applies it answers for the item's own title and description: the agents are given
+                    them whoever wrote them, as they stand when each turn starts. The planner reads
+                    them as soon as the label is on, before any approval.
+                skills:
+                  type: array
+                  items: { type: string }
+                  x-kubernetes-list-type: set
+                  description: >-
+                    AgentSkills, by name and in this namespace, whose skills every role's agent
+                    in this workspace can use -- the planner and every step's role -- named
+                    <AgentSkill>:<skill>. A role narrows them with agentOptions.skills, and a
+                    role that limits its agent's tools (tools, or allowed_tools under
+                    permission_mode dontAsk) must allow Skill. A turn whose skills cannot be
+                    installed does not run, and the issue says why; a missing AgentSkill is
+                    reported here as SkillsResolvable.
+                runtimeName:
+                  type: string
+                  minLength: 1
+                  # It labels each turn's pod, and a label value holds 63 characters.
+                  maxLength: 63
+                  description: >-
+                    The AgentRuntime this workspace's turns run in: an image a cluster admin
+                    built FROM the runner image for its agent (runner-claude-agent for
+                    claude-agent) with the toolchain this repository needs. Unset: the chart's
+                    runtime, claude-agent. A runtime that does not exist starts no turn, and is
+                    reported here as RuntimeResolvable.
+                auditLogsVerbosity:
+                  type: string
+                  enum: [none, actions, full]
+                  default: none
+                  description: >-
+                    What each turn's runner writes to its log of what the agent did, as JSON
+                    lines from the logger agentic_operator.audit, apart from the technical logs
+                    and whatever LOG_LEVEL is. none: nothing. actions: each tool call and what
+                    it acted on -- file path, command, URL, search -- and whether it failed; not
+                    what a tool wrote or returned, but a command is logged as written, up to
+                    1,000 characters, so a heredoc, an inline script or a commit message in it
+                    is logged too. full: everything the agent was given and did -- its prompts,
+                    its text and thinking, every tool call's input and result -- each record cut
+                    to what one log line carries. full puts repository code, issue text and
+                    fetched pages in the cluster's logs, readable by whoever reads them. The
+                    issue's model key, any API key of the LLM provider and the broker's token are
+                    redacted at every level, as written; an encoded copy, such as base64, is not
+                    recognised. The cluster keeps
+                    the logs, not the operator. The records come from the agent's own pod: an
+                    agent allowed a shell can write lines that look like them.
+                secrets:
+                  type: object
+                  description: >-
+                    Secrets the operator reads for this workspace. The LLM provider's key is
+                    not one of them: the model gateway holds it, named on the chart as
+                    gateway.anthropicApiKeySecretRef, and each turn calls the gateway with its
+                    issue's own key.
+                  properties:
+                    markerSigningKeySecretRef:
+                      type: object
+                      description: >-
+                        Optional HMAC key used to sign the attribution marker the operator
+                        appends to every turn's comment it posts, so a later edit of that
+                        comment is detectable. Read by the operator only; never in a runner's
+                        pod. Unset means markers are still emitted, just unsigned.
+                      required: [name, key]
+                      properties:
+                        name: { type: string }
+                        key: { type: string }
+            status:
+              type: object
+              properties:
+                observedGeneration:
+                  type: integer
+                  description: >-
+                    metadata.generation these conditions were computed from. If it lags your
+                    last edit, the operator has not re-validated yet and Ready is stale.
+                operatorVersion:
+                  type: string
+                  description: Operator build that last validated this workspace.
+                ready:
+                  type: boolean
+                  description: >-
+                    Every configuration check passed. False means this workspace cannot do
+                    some or all of its job -- see conditions for which.
+                conditions:
+                  type: array
+                  description: >-
+                    SecretsResolvable, RolesResolvable, PlannerSeesRoles, AgentOptionsValid,
+                    SkillsResolvable, ResumeEnabled, OperatorAccountMatchesToken,
+                    PolicyReadsSettings (advisory), and Ready, which summarises the others.
+                    Re-checked every minute; README.md#conditions explains each.
+                  items:
+                    type: object
+                    properties:
+                      type: { type: string }
+                      status: { type: string }
+                      reason: { type: string }
+                      message: { type: string }
+                      lastTransitionTime: { type: string, format: date-time }
+              x-kubernetes-preserve-unknown-fields: true

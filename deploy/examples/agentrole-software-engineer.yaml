@@ -1,0 +1,38 @@
+# deploy/examples/agentrole-software-engineer.yaml
+# A role the planner can staff. The {{ ... }} are Jinja2, rendered by the runner on every turn:
+# apply this with kubectl, not through Helm.
+apiVersion: agentic-operator.github.io/v1alpha1
+kind: AgentRole
+metadata:
+  name: software-engineer
+  namespace: agentic-system
+spec:
+  displayName: Software Engineer
+  discipline: engineering
+  # What the planner reads to decide whether, and at which level, to staff this role.
+  triageHints: >-
+    Staff for code changes: bug fixes, small features, refactors and tests. Level 1 for
+    well-scoped single-file changes, level 3 for work across several files or shared code.
+  availableLevels: [1, 2, 3]
+  personaByLevel:
+    "1": You are a junior software engineer. The task is well scoped; implement it directly.
+    "2": You are a software engineer. Follow the patterns the code already uses.
+    "3": You are a senior software engineer. Weigh edge cases and rollback before changing shared code.
+  # The issue, its thread and this step's objective reach the agent in its turn's prompt,
+  # framed as the request. Keep them out of this one.
+  systemPromptTemplate: |
+    {{ Persona }}
+
+    You work on the repository in your working directory, on this issue's branch. Do what
+    your step's objective asks, nothing more, and commit your work.
+  capabilities:
+    serviceAccountName: role-engineer   # one the chart creates: serviceAccounts.roles
+  # Handed to the Claude Agent SDK. dontAsk refuses every tool not listed, so this agent reads
+  # and edits code but runs no shell; Skill lets it use the workspace's skills. Adding Bash lets
+  # text in an issue run commands in the agent's pod (#1).
+  agentOptions:
+    permission_mode: dontAsk
+    allowed_tools: [Read, Edit, Write, Glob, Grep, Skill]
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { cpu: "2", memory: 4Gi }

@@ -1,0 +1,65 @@
+THIRD-PARTY NOTICES
+
+agentic-operator is under the Apache License 2.0: see LICENSE and NOTICE, beside this file. Its
+images also hold the work of others, each under its own license. This file says which, and where
+in the image each license is. A * stands for a name or a version.
+
+
+In every image:
+
+  Debian 12 packages. The copyright and license of each, the common licenses in full, and the
+  names and versions of the packages:
+
+    /usr/share/doc/*/copyright
+    /usr/share/common-licenses/*
+    /var/lib/dpkg/status
+
+  Some of them are under the GNU General Public License or the GNU Lesser General Public
+  License. Their source code, at the versions in the image, is at https://snapshot.debian.org/.
+  Behdad Khoshkhu, who publishes the images, also offers it to anyone who asks: for three years
+  from the day you received an image, a complete machine-readable copy of the source code of
+  every program in it that is under one of these licenses, for no more than the cost of sending
+  it. Ask at https://github.com/agentic-operator/operator/issues.
+
+  Python and Python packages, each package with its license in a directory of its own:
+
+    /usr/local/lib/python3.13/LICENSE.txt
+    /usr/local/lib/python3.13/site-packages/*.dist-info/
+
+  The copy of pip that Python carries, for python -m venv and python -m ensurepip to install. It
+  is a zip archive, with the source code and the license of pip and of each package inside it.
+  One of them, certifi, a list of certificate authorities, is under the Mozilla Public License
+  2.0:
+
+    /usr/local/lib/python3.13/ensurepip/_bundled/pip-*.whl
+
+
+In operator, receiver and broker:
+
+  python-gitlab, the library the GitLab driver uses, is under the GNU Lesser General Public
+  License, version 3 or later. The text of that license, and of the GNU General Public License
+  it builds on:
+
+    /usr/local/lib/python3.13/site-packages/python_gitlab-*.dist-info/licenses/COPYING
+    /usr/share/common-licenses/GPL-3
+
+  It is in the image unchanged and as source code, and you may put a version you changed in its
+  place:
+
+    /usr/local/lib/python3.13/site-packages/gitlab/
+
+  certifi, under the Mozilla Public License 2.0 as said above, is installed too, as source code:
+
+    /usr/local/lib/python3.13/site-packages/certifi/
+
+
+In runner-claude-agent:
+
+  Claude Code, the program inside the Claude Agent SDK that the SDK runs:
+
+    /usr/local/lib/python3.13/site-packages/claude_agent_sdk/_bundled/claude
+
+  (c) Anthropic PBC. All rights reserved. Claude Code is not open source: neither the license of
+  agentic-operator nor the SDK's own, the MIT License, covers it. Using it is subject to
+  Anthropic's terms: https://code.claude.com/docs/en/legal-and-compliance. It is in the image as
+  Anthropic publishes it, unchanged.

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "image": {
+      "type": "object",
+      "description": "This project's images: {registry}/{name}:{tag}, one name per app. OPA's and the model gateway's are the chart's, not values.",
+      "additionalProperties": false,
+      "properties": {
+        "registry": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string",
+          "description": "Empty is the chart's own version."
+        },
+        "pullPolicy": {
+          "type": "string"
+        },
+        "operator": {
+          "type": "string"
+        },
+        "receiver": {
+          "type": "string"
+        },
+        "broker": {
+          "type": "string"
+        },
+        "runner": {
+          "type": "string"
+        }
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "description": "The model gateway (docs/DESIGN.md#the-model-gateway). Its build, agentgateway's, is the chart's, not a value.",
+      "additionalProperties": false,
+      "properties": {
+        "revisionHistoryLimit": {
+          "type": "integer"
+        },
+        "anthropicApiKeySecretRef": {
+          "type": "object",
+          "description": "The Secret, in the release namespace, holding the Anthropic API key, and its key. Required."
+        },
+        "anthropicBaseUrl": {
+          "type": "string",
+          "description": "Where the gateway sends Anthropic's calls; empty is Anthropic's API."
+        },
+        "resources": {
+          "type": "object"
+        }
+      }
+    },
+    "workflow": {
+      "type": "object",
+      "description": "How a conversation moves on by itself, for every workspace. A workspace overrides any field in its spec.workflow.",
+      "additionalProperties": false,
+      "properties": {
+        "advance": {
+          "description": "What happens when a plan step's agent reports it done: onComment (the next step waits for a comment) or automatic (it starts as soon as the turn ends). Empty means onComment.",
+          "enum": [
+            "",
+            "onComment",
+            "automatic"
+          ]
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "description": "The decision policy (README.md#the-decision-flow): the resources of the OPA that runs it, and the flow it runs. The OPA build is the chart's, not a value.",
+      "additionalProperties": false,
+      "properties": {
+        "resources": {
+          "type": "object",
+          "description": "The OPA sidecar's resources."
+        },
+        "flow": {
+          "type": "object",
+          "description": "Your flow, in place of the default; empty runs the default. Checked by the operator's validator before a deploy changes anything (README.md#running-your-own-flow), not here: a misspelt name fails the pre-install or pre-upgrade check."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,49 @@
+# The repository's own tooling: ruff over everything, mypy over the end-to-end suite, the
+# top-level tests, and the dev image's tools. Each app and each shared part is a distribution of
+# its own, with its own pyproject.toml (docs/DESIGN.md#build-and-release).
+
+[dependency-groups]
+dev = [
+  "pytest==9.1.1",
+  "ruff==0.15.18",
+  "mypy==2.1.0",
+  # The decision policy's flow schema is checked against real flows (tests/test_policy_tooling.py).
+  "jsonschema==4.26.0",
+  # The end-to-end suite (e2e/): its scenarios run in parallel, its scripts are YAML.
+  "pytest-xdist==3.8.0",
+  "PyYAML==6.0.4",
+  # The end-to-end suite's own CA, for S29's fetched host (e2e/mock/pki.py).
+  "cryptography==51.0.1",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = [
+  "operator/src", "receiver/src", "broker/src", "runner-claude-agent/src",
+  "shared/common/src", "shared/kube/src", "shared/providers/src",
+  "operator/tests", "receiver/tests", "broker/tests", "runner-claude-agent/tests",
+  "shared/common/tests", "shared/kube/tests", "shared/providers/tests",
+  "tests", ".",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "W"]
+
+# For the end-to-end suite (`mypy e2e`); each distribution type-checks itself, in its directory.
+[tool.mypy]
+# The Python it runs on: rpds-py, which claude-agent-sdk brings, has stubs that need 3.12.
+python_version = "3.13"
+strict = true
+
+# Imports with no types: anything else missing is an error, a part without its marker included.
+[[tool.mypy.overrides]]
+module = ["kubernetes.*", "yaml"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# "." for the end-to-end suite's mocks and harness (e2e/), which the top-level tests test too; the
+# apps' test directories for the helpers they share with the seams here (world.py, opa_server.py,
+# broker_world.py, gitserver.py).
+pythonpath = [".", "operator/tests", "broker/tests", "runner-claude-agent/tests"]

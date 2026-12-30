@@ -1,0 +1,44 @@
+# deploy/examples/agentworkspace-sample.yaml
+# One GitLab project, worked by agents. Its planner is the role in triage.roleName
+# (agentrole-triage.yaml), which may staff any AgentRole in this namespace.
+apiVersion: agentic-operator.github.io/v1alpha1
+kind: AgentWorkspace
+metadata:
+  name: my-project
+  namespace: agentic-system
+spec:
+  tracker:                          # where the issues are, in the block named for its driver
+    gitlab:
+      baseUrl: https://gitlab.com
+      projectId: "123456"           # numeric id or "group/project"
+      tokenSecretRef: { name: gitlab-token, key: token }
+      webhookSecretRef: { name: gitlab-webhook, key: secret }
+      # The numeric id of the account behind gitlab-token, which the operator posts as. Unset,
+      # no comment can continue a conversation: its own comments would read as a person's.
+      operatorAccountIdentifier: "4471"
+      # authority is not set, so the GitLab default applies: owner and admin are owners,
+      # maintainers approve, developers request work, everyone else nothing.
+  scm:                              # where the work is pushed and the merge request opened
+    gitlab:
+      projectId: "123456"
+      tokenSecretRef: { name: gitlab-push, key: token }
+  triage:
+    roleName: triage                # the planner
+    approvalCommand: /go            # a plan starts only after an approver comments exactly this
+  seniorityModels:                  # each level's model, and its turn cap
+    "1": { model: claude-haiku-5-5,  budget: { maxTurns: 12 } }
+    "2": { model: claude-sonnet-5-5, budget: { maxTurns: 25 } }
+    "3": { model: claude-opus-5-5,   budget: { maxTurns: 45 } }
+  conversation:
+    storageClassName: ""            # empty: the chart's storageClass, else the cluster default
+    pvcSize: 5Gi
+    baseBranch: main
+    branchPrefix: "agent/issue-"
+  budget:
+    currency: GBP
+    fxRate: 0.75                    # GBP per USD; Anthropic bills in USD
+    perIssueHardCap: 5.0            # in the currency above; unset means no cap
+  # skills: [superpowers]           # AgentSkills every role here can use; apply them first
+  triggerLabel: ai-agent
+  secrets:                          # the Anthropic key is the chart's, not the workspace's
+    markerSigningKeySecretRef: { name: agentic-marker, key: key }

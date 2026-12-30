@@ -1,0 +1,207 @@
+# The default flow (README.md#the-default-flow). Every name is from catalog.yaml;
+# `task policy-check` validates it.
+#
+# OPA loads this at data.agentic.flow.
+
+transitions:
+  # -- starting ---------------------------------------------------------------------------------
+  - name: start-planning
+    description: A new work item, or a request on one that has not started; the planner decides what it needs.
+    from: new
+    event: [created, relabelled, commented, approval-command]
+    requires: member
+    as: actor
+    to: planning
+    run: planner
+
+  # -- what the planner's turn produced ---------------------------------------------------------
+  - name: plan-written
+    description: The planner wrote a plan. It replaces any plan that stood, and its approval.
+    from: planning
+    event: plan-written
+    to: plan-proposed
+
+  - name: nothing-planned-yet
+    description: The planner asked, or its plan was rejected or cut off, and no plan stands.
+    from: planning
+    event: [questions-asked, plan-rejected, turn-cap-reached, budget-exhausted]
+    when: {plan: none}
+    to: no-plan
+
+  - name: standing-plan-kept
+    description: As nothing-planned-yet, but a plan stands, unchanged.
+    from: planning
+    event: [questions-asked, plan-rejected, turn-cap-reached, budget-exhausted]
+    when: {plan: proposed}
+    to: plan-proposed
+
+  - name: finished-plan-kept
+    description: The planner answered a comment on a finished plan without planning more.
+    from: planning
+    event: [questions-asked, plan-rejected, turn-cap-reached, budget-exhausted]
+    when: {plan: complete}
+    to: plan-complete
+
+  - name: replan-from-thread
+    description: No plan yet; the planner reads the comment and tries again.
+    from: no-plan
+    event: [commented, relabelled, approval-command]
+    requires: member
+    as: actor
+    to: planning
+    run: planner
+
+  # -- consent ----------------------------------------------------------------------------------
+  - name: revise-plan
+    description: The plan needs approval; anything but the approval command sends it back to the planner.
+    from: plan-proposed
+    event: [commented, relabelled]
+    when: {approval: required}
+    requires: member
+    as: actor
+    to: planning
+    run: planner
+
+  - name: start-plan
+    description: No approval is required; a comment starts the plan.
+    from: plan-proposed
+    event: [commented, relabelled]
+    when: {approval: not-required}
+    requires: member
+    as: actor
+    to: step-running
+    run: first-step
+
+  - name: approve-plan
+    description: An approver approved the plan; a comment starts it.
+    from: plan-proposed
+    event: approval-command
+    when: {advance: onComment}
+    requires: approver
+    as: actor
+    approves: true
+    to: plan-approved
+
+  - name: approve-and-start-plan
+    description: An approver approved the plan, and it starts at once.
+    from: plan-proposed
+    event: approval-command
+    when: {advance: automatic}
+    requires: approver
+    as: actor
+    approves: true
+    to: step-running
+    run: first-step
+
+  - name: start-approved-plan
+    description: The plan is approved; starting its first step.
+    from: plan-approved
+    event: [commented, relabelled, approval-command]
+    requires: member
+    as: actor
+    to: step-running
+    run: first-step
+
+  # -- what a step's turn produced --------------------------------------------------------------
+  - name: step-finished
+    description: The step's agent said its part is done, and another step follows.
+    from: step-running
+    event: reported-done
+    when: {next-step: exists}
+    to: step-done
+
+  - name: last-step-finished
+    description: The last step's agent said its part is done.
+    from: step-running
+    event: reported-done
+    when: {next-step: none}
+    to: plan-complete
+
+  - name: step-stopped-short
+    description: Blocked, silent, or out of turns or budget. The step is owed, not done.
+    from: step-running
+    event: [reported-blocked, reported-nothing, turn-cap-reached, budget-exhausted]
+    to: step-unfinished
+
+  # -- moving on --------------------------------------------------------------------------------
+  - name: next-step-on-comment
+    description: The previous step is done; starting the next.
+    from: step-done
+    event: [commented, relabelled, approval-command]
+    requires: member
+    as: actor
+    to: step-running
+    run: next-step
+
+  - name: advance-approved-plan
+    description: Advance is automatic; the next step starts on the authority of whoever approved the plan.
+    from: step-done
+    event: turn-ended
+    when: {advance: automatic, approval: required}
+    requires: member
+    as: plan-approver
+    to: step-running
+    run: next-step
+
+  - name: advance-plan
+    description: Advance is automatic and no approval is required; the next step starts on the labeller's authority.
+    from: step-done
+    event: turn-ended
+    when: {advance: automatic, approval: not-required}
+    requires: member
+    as: labeller
+    to: step-running
+    run: next-step
+
+  - name: resume-step
+    description: The step is not done; resuming it rather than moving past it.
+    from: step-unfinished
+    event: [commented, relabelled, approval-command]
+    requires: member
+    as: actor
+    to: step-running
+    run: same-step
+
+  - name: plan-follow-up
+    description: Every step is done; the planner reads the comment and plans what follows, if anything.
+    from: plan-complete
+    event: [commented, relabelled, approval-command]
+    requires: member
+    as: actor
+    to: planning
+    run: planner
+
+  # -- stopping ---------------------------------------------------------------------------------
+  - name: turn-broke
+    description: The turn errored, or its runner died before it reported.
+    from: [planning, step-running]
+    event: [turn-errored, runner-lost]
+    to: failed
+
+  - name: halt-on-edited-thread
+    description: A comment a turn posted was edited after posting; the thread can no longer be trusted.
+    from: [planning, no-plan, plan-proposed, plan-approved, step-running, step-done, step-unfinished, plan-complete]
+    event: thread-edited
+    to: failed
+
+ignore:
+  - name: turn-in-progress
+    description: A turn is running; the next one reads the comment, if a member or above wrote it.
+    in: [planning, step-running]
+    event: [commented, relabelled, approval-command]
+
+  - name: await-comment
+    description: Advance is onComment; a comment starts the next step.
+    in: step-done
+    event: turn-ended
+    when: {advance: onComment}
+
+  - name: nothing-moves-by-itself
+    description: Only a person answers the planner, starts a plan, or resumes a step.
+    in: [no-plan, plan-proposed, step-unfinished, plan-complete]
+    event: turn-ended
+
+  - name: stopped
+    description: The conversation failed; close and reopen the issue to start over.
+    in: failed
+    event: [commented, relabelled, approval-command, turn-ended]

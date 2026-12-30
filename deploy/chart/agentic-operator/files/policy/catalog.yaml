@@ -1,0 +1,178 @@
+# The vocabulary a flow is written in (README.md#policy-reference). Owned by the operator and versioned
+# with it: a flow may use these names and no others, and the validator says so by name.
+#
+# OPA loads this at data.agentic.catalog.
+
+states:
+  new:
+    kind: initial
+    description: Created; no turn has run.
+  planning:
+    kind: running
+    description: The planner's turn is running.
+  no-plan:
+    kind: parked
+    description: No plan stands. The planner asked questions, or its plan was rejected or cut off.
+  plan-proposed:
+    kind: parked
+    description: A plan stands that nobody has approved or started.
+  plan-approved:
+    kind: parked
+    description: A plan stands that an approver approved; not started.
+  step-running:
+    kind: running
+    description: A plan step's turn is running.
+  step-done:
+    kind: parked
+    description: A step is done and the next has not started.
+  step-unfinished:
+    kind: parked
+    description: A step stopped short. Blocked, silent, or out of turns or budget.
+  plan-complete:
+    kind: parked
+    description: Every step is done, or skipped by a flow that moved past it.
+  failed:
+    kind: stopped
+    description: Stopped. Closing and reopening the issue starts over.
+
+# kind -- person: a person did it, and its actor is that person. turn-outcome: what a turn that
+# was running produced. integrity: the thread was edited. after-turn: the turn is over and
+# recorded.
+events:
+  created:
+    kind: person
+    occurs-in: [new]
+    description: The trigger label was applied and the conversation created.
+  relabelled:
+    kind: person
+    occurs-in: any
+    description: The trigger label was applied again to an issue whose conversation exists.
+  commented:
+    kind: person
+    occurs-in: any
+    description: A person commented, with anything but the approval command.
+  approval-command:
+    kind: person
+    occurs-in: any
+    needs: {approval: required}
+    description: A person commented exactly the workspace's approval command.
+  plan-written:
+    kind: turn-outcome
+    occurs-in: [planning]
+    description: >-
+      The planner returned a valid plan. It replaces any plan that stood, and clears any
+      approval of it.
+  questions-asked:
+    kind: turn-outcome
+    occurs-in: [planning]
+    description: The planner returned no steps; it is asking questions.
+  plan-rejected:
+    kind: turn-outcome
+    occurs-in: [planning]
+    description: >-
+      The planner's plan failed the operator's checks, or the model never produced a valid one.
+      Any plan that stood is unchanged.
+  reported-done:
+    kind: turn-outcome
+    occurs-in: [step-running]
+    description: The step's agent said its part is done.
+  reported-blocked:
+    kind: turn-outcome
+    occurs-in: [step-running]
+    description: The step's agent said it cannot finish without a person.
+  reported-nothing:
+    kind: turn-outcome
+    occurs-in: [step-running]
+    description: The step's agent said neither done nor blocked.
+  turn-cap-reached:
+    kind: turn-outcome
+    occurs-in: [planning, step-running]
+    description: The turn stopped at its turn cap.
+  budget-exhausted:
+    kind: turn-outcome
+    occurs-in: [planning, step-running]
+    description: The turn stopped at the per-issue budget.
+  turn-errored:
+    kind: turn-outcome
+    occurs-in: [planning, step-running]
+    description: The agent reported an error, or no result.
+  runner-lost:
+    kind: turn-outcome
+    occurs-in: [planning, step-running]
+    description: >-
+      The turn's Job ended without its runner reporting: an OOM kill, an eviction, its
+      deadline, or it was deleted.
+  thread-edited:
+    kind: integrity
+    description: >-
+      A comment a turn posted no longer matches its signature. Found by the operator just
+      before it carries out a move, in any state but new.
+  turn-ended:
+    kind: after-turn
+    description: >-
+      The turn is over and recorded, in the state its outcome moved the conversation to. Does
+      the conversation move on by itself?
+
+facts:
+  approval:
+    values: [required, not-required]
+    description: Whether the workspace sets triage.approvalCommand.
+  advance:
+    values: [onComment, automatic]
+    description: workflow.advance -- the workspace's, else the chart's; onComment when neither sets it.
+  plan:
+    values: [none, proposed, approved, in-progress, complete]
+    description: >-
+      The plan that stands. proposed: nobody approved or started it. approved: approved, not
+      started. in-progress: a step has started. complete: every step is done, or skipped by a flow that moved past it.
+  next-step:
+    values: [exists, none]
+    description: Whether a step follows the current one, the step that runs or ran last.
+
+# Least to most; each role includes those before it. A workspace maps its tracker's roles onto
+# these (tracker.<driver>.authority).
+roles:
+  - name: none
+    description: Nothing. Its comments are not read, and it gets no answer.
+  - name: member
+    description: Request work.
+  - name: approver
+    description: Approve a plan.
+  - name: owner
+    description: Everything above.
+
+# moves -- forward: further through the plan, so bounded by its length. restart: from the start,
+# or a new plan. repeat: the same work again.
+runs:
+  planner:
+    into: planning
+    moves: restart
+    description: The workspace's planner (triage.roleName).
+  first-step:
+    into: step-running
+    moves: restart
+    description: The plan's first step.
+  next-step:
+    into: step-running
+    moves: forward
+    description: The step after the current one.
+  same-step:
+    into: step-running
+    moves: repeat
+    description: The current step again.
+
+as:
+  actor:
+    person-events-only: true
+    description: The person whose act this is.
+  plan-approver:
+    person-events-only: false
+    description: Whoever approved the plan that stands.
+  labeller:
+    person-events-only: false
+    description: Whoever last applied the trigger label.
+
+# The least any flow may require (README.md#the-floor).
+floor:
+  requires: member
+  approves: approver

@@ -1,0 +1,13 @@
+# deploy/examples/agentskill-superpowers.yaml
+# Skills from a git repository at a tag, for any workspace that lists this AgentSkill by name in
+# spec.skills. Its name is the skills' prefix: this one offers superpowers:brainstorming,
+# superpowers:writing-plans and the rest -- superpowers' own skills call each other by those
+# names, so keep the name. Skills only: the repository's hooks, agents and commands never load.
+apiVersion: agentic-operator.github.io/v1alpha1
+kind: AgentSkill
+metadata:
+  name: superpowers
+  namespace: agentic-system
+spec:
+  repository: https://github.com/obra/superpowers.git
+  version: v7.0.2   # a tag; a new one reaches each conversation at its next turn

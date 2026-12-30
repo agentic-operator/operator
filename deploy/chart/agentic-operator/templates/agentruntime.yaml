@@ -1,0 +1,14 @@
+{{- /*
+The chart's runtime (README.md#runtimes): the image a workspace that names no runtime runs its
+turns in. Cluster-scoped, like every AgentRuntime. The chart owns it: set runner.image to change
+its image, and offer other images as AgentRuntimes of their own.
+*/ -}}
+apiVersion: agentic-operator.github.io/v1alpha1
+kind: AgentRuntime
+metadata:
+  name: {{ include "agentic-operator.defaultRuntime" . }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+spec:
+  agent: claude-agent
+  image: {{ include "agentic-operator.runnerImage" . | quote }}

@@ -1,0 +1,44 @@
+agentic-operator {{ .Chart.AppVersion }} installed into namespace "{{ .Release.Namespace }}".
+
+Next steps:
+
+1. Create the secrets. The model gateway reads the Anthropic key from Secret
+   "{{ .Values.gateway.anthropicApiKeySecretRef.name }}", key "{{ .Values.gateway.anthropicApiKeySecretRef.key }}" (gateway.anthropicApiKeySecretRef); no runner holds it.
+   The workspace references the rest: the tracker's and the code host's tokens, and the
+   webhook's secret. See deploy/examples/secrets-example.yaml for the full set (names/keys are
+   conventions; the AgentWorkspace CR carries the actual refs). For a project on GitLab, with a
+   token of scope api (issues, comments), one of scopes api and write_repository (clone, push,
+   merge request), and the signing token of step 3:
+     kubectl -n {{ .Release.Namespace }} create secret generic {{ .Values.gateway.anthropicApiKeySecretRef.name }} --from-literal={{ .Values.gateway.anthropicApiKeySecretRef.key }}=...
+     kubectl -n {{ .Release.Namespace }} create secret generic gitlab-token --from-literal=token=...
+     kubectl -n {{ .Release.Namespace }} create secret generic gitlab-push --from-literal=token=...
+     kubectl -n {{ .Release.Namespace }} create secret generic gitlab-webhook --from-literal=secret=...
+   If an image of your own is private, a runtime's say, also create the pull secret named in
+   .Values.imagePullSecrets.
+
+2. Apply an AgentRole and an AgentWorkspace (see deploy/examples/ in the repository).
+
+3. Point a webhook of your project, for issue events and comments, at the receiver:
+{{- if .Values.receiver.ingress.enabled }}
+     https://{{ .Values.receiver.ingress.host }}/webhook/{{ .Release.Namespace }}/<workspace-name>
+   On GitLab, choose "Generate signing token" there, and put the token, which it shows once, in the
+   gitlab-webhook secret (the receiver verifies the HMAC-SHA256 webhook-signature header; the
+   legacy "Secret token" is not accepted).
+{{- else }}
+     The receiver is exposed as a ClusterIP Service only. Enable receiver.ingress or route an
+     external URL to Service "{{ include "agentic-operator.fullname" . }}-receiver" on port
+     {{ .Values.receiver.service.port }}, path /webhook/{{ .Release.Namespace }}/<workspace-name>.
+{{- end }}
+
+Label an issue with the workspace triggerLabel (default "ai-agent") to start a conversation.
+{{- if .Values.networkPolicy.enabled }}
+
+On a cluster that enforces NetworkPolicy, agents reach only the model gateway and the broker. On any
+other they are not confined: "Check it is ready" in the README has a command that tells.
+The agents' web fetch reaches
+{{- if .Values.broker.fetchHosts }} {{ join ", " .Values.broker.fetchHosts }}{{ else }} no host (broker.fetchHosts is empty){{ end }}.
+{{- else }}
+
+networkPolicy.enabled is false: agents' pods are not confined to the model gateway and the
+broker, and can reach anything the cluster lets them.
+{{- end }}

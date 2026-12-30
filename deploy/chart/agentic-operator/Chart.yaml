@@ -1,0 +1,18 @@
+apiVersion: v2
+name: agentic-operator
+description: >-
+  Label an issue, approve the plan, review the merge request. AI agents do the work in between, in
+  your own Kubernetes cluster, by rules you set.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.25.0-0"
+keywords:
+  - kubernetes
+  - operator
+  - claude
+  - agent
+  - ai
+maintainers:
+  - name: Behdad Khoshkhu
+    url: https://github.com/behdadkh

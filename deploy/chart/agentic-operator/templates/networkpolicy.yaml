@@ -1,0 +1,106 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $api := .Values.networkPolicy.kubernetesApi }}
+{{- if not $api.cidrs }}
+{{- fail "networkPolicy.enabled=true requires networkPolicy.kubernetesApi.cidrs: the broker must reach the Kubernetes API to learn which turn calls it and to write the turn's report, and a NetworkPolicy cannot select a Service by name. Find the values with:  kubectl get svc kubernetes -n default  (ClusterIP)  and  kubectl get endpointslices -n default -l kubernetes.io/service-name=kubernetes  (backends). Include BOTH -- with kube-proxy DNAT, Calico/Canal match the backend endpoint, other CNIs match the ClusterIP. Set networkPolicy.enabled=false to opt out of the runner and broker policies (the model gateway's is not a value)." }}
+{{- end }}
+# The runner's and the broker's policies, which networkPolicy.enabled turns off. The model
+# gateway's is in gateway.yaml, and no value turns it off.
+#
+# Runner pods run what an agent misled by an issue may write. They reach two services and
+# nothing else: the model gateway, for model calls, and the broker, for git, skills, the
+# turn's report and web fetch. No DNS -- a pod finds both by the variables Kubernetes sets for
+# their Services -- no API server, no internet, no other pod. And nothing reaches a runner: a
+# listener an agent opens is no one's to call.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "agentic-operator.fullname" . }}-runner-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: agentic-runner
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "agentic-operator.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: gateway
+      ports:
+        - protocol: TCP
+          port: 4000
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "agentic-operator.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: broker
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 3128
+---
+# The broker: only runner pods reach it -- 8080 for git, skills and the report, 3128 for web
+# fetch -- and it reaches DNS, the Kubernetes API (whom a token was issued to, the turn, the
+# report) and HTTPS on public addresses (the code host, the AgentSkills' repositories, the
+# listed fetch hosts). A code host on a private network needs this egress extended.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "agentic-operator.brokerName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "agentic-operator.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: broker
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: agentic-runner
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 3128
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Kubernetes API server. Narrow (specific CIDRs + ports) and listed before the broad rule
+    # so the private-range exception below cannot strand the broker's own control-plane calls.
+    - to:
+        {{- range $api.cidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        {{- range $api.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443
+{{- end }}

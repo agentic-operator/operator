@@ -1,0 +1,196 @@
+{{- $ref := .Values.gateway.anthropicApiKeySecretRef }}
+{{- if not (and $ref.name $ref.key) }}
+{{- fail "gateway.anthropicApiKeySecretRef.name and .key are required: the Secret, in the release namespace, holding the Anthropic API key the model gateway calls Anthropic with. No runner holds it (README.md#install)." }}
+{{- end }}
+{{- $name := include "agentic-operator.gatewayName" . }}
+# The model gateway (docs/DESIGN.md#the-model-gateway): agentgateway, between every runner and
+# Anthropic. It holds the Anthropic key; each turn calls it with its issue's own key, which it
+# takes for the issue's models and budget only. Its configuration is the operator's to write --
+# a Secret mounted whole, so the kubelet's updates reach it. Its admin API listens on the pod's
+# network for the operator, which reads each issue's spend there; it answers whoever reaches it
+# -- UI, configuration, shutdown -- so the NetworkPolicy below, which no value turns off, lets the
+# operator alone reach it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  # One SQLite file holds every issue's spend: one writer, never two pods at once.
+  replicas: 1
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: {{ .Values.gateway.revisionHistoryLimit }}
+  selector:
+    matchLabels:
+      {{- include "agentic-operator.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: gateway
+  template:
+    metadata:
+      labels:
+        {{- include "agentic-operator.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: gateway
+    spec:
+      # Nothing here calls the API server.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: {{ include "agentic-operator.gatewayImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["-f", "/etc/agentgateway/config.yaml"]
+          env:
+            # Read before the configuration file, so the operator's file cannot move it; never a
+            # value. The policy below is what confines it.
+            - name: ADMIN_ADDR
+              value: "0.0.0.0:15000"
+          ports:
+            - name: llm
+              containerPort: 4000
+            - name: admin
+              containerPort: 15000
+            - name: ready
+              containerPort: 15021
+          readinessProbe:
+            httpGet:
+              path: /healthz/ready
+              port: ready
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            # Mounted whole, never by subPath: a file mounted by subPath is never updated.
+            - name: config
+              mountPath: /etc/agentgateway
+              readOnly: true
+            - name: anthropic-key
+              mountPath: /var/run/secrets/anthropic
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/agentgateway
+          resources:
+            {{- toYaml .Values.gateway.resources | nindent 12 }}
+      volumes:
+        # Written by the operator (operator/gateway.py): the pod waits for it.
+        - name: config
+          secret:
+            secretName: {{ printf "%s-config" $name }}
+        - name: anthropic-key
+          secret:
+            secretName: {{ $ref.name }}
+            items:
+              - key: {{ $ref.key }}
+                path: api-key
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ printf "%s-data" $name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "agentic-operator.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+  ports:
+    # Named: a runner's pod reads <SERVICE>_SERVICE_PORT_LLM; the operator asks the admin port.
+    - name: llm
+      port: 4000
+      targetPort: llm
+    - name: admin
+      port: 15000
+      targetPort: admin
+---
+# Who reaches the model gateway, and what it reaches -- not a value: networkPolicy.enabled leaves
+# it be (docs/DESIGN.md#the-model-gateway). Runner pods call the proxy on 4000; the operator reads
+# each issue's spend from the admin API on 15000, which answers whoever reaches it, a shutdown
+# included; no pod reaches anything else, the metrics included. The gateway reaches DNS, and
+# Anthropic's API on 443 at the addresses Anthropic publishes for it, which do not change without
+# notice (platform.claude.com/docs/en/api/ip-addresses): a stand-in upstream
+# (gateway.anthropicBaseUrl) needs a NetworkPolicy of its own beside this one. A CNI that does not
+# enforce NetworkPolicy ignores all of it (README.md#network).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "agentic-operator.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: gateway
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: agentic-runner
+      ports:
+        - protocol: TCP
+          port: 4000
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "agentic-operator.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: operator
+      ports:
+        - protocol: TCP
+          port: 15000
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 160.79.104.0/23
+        - ipBlock:
+            cidr: 153.61.224.0/22
+      ports:
+        - protocol: TCP
+          port: 443
+---
+# Every issue's spend. Kept across an uninstall: it is a ledger, and a reinstall that forgot it
+# would give every issue its cap again. Delete it by hand to forget it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ printf "%s-data" $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: 1Gi

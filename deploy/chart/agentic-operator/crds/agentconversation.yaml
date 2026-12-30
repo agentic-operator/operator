@@ -1,0 +1,402 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agentconversations.agentic-operator.github.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  group: agentic-operator.github.io
+  scope: Namespaced
+  names:
+    kind: AgentConversation
+    listKind: AgentConversationList
+    plural: agentconversations
+    singular: agentconversation
+    shortNames: [aconv]
+    categories: [agentic]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: State
+          type: string
+          jsonPath: .status.state
+        - name: Transition
+          type: string
+          jsonPath: .status.lastTransition.name
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+          priority: 1
+        - name: Issue
+          type: string
+          jsonPath: .spec.workItem.id
+        - name: Complexity
+          type: integer
+          jsonPath: .status.complexity
+        - name: Branch
+          type: string
+          jsonPath: .status.branch
+        - name: Cost
+          type: number
+          jsonPath: .status.spend.amount
+        - name: Currency
+          type: string
+          jsonPath: .status.spend.currency
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: |
+            An AgentConversation is the operator's per-issue runtime state, created when a
+            triggered work item is seen. It holds the triage plan, the conversation PVC and
+            git branch, the budget estimate and accumulated spend, and the conversation
+            phase. The canonical history lives in the issue thread + git branch; this object
+            is the control-plane view.
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [workspaceRef, workItem]
+              properties:
+                workspaceRef:
+                  type: string
+                  description: Name of the AgentWorkspace (same namespace) this belongs to.
+                workItem:
+                  type: object
+                  required: [id]
+                  properties:
+                    id: { type: string }
+                    url: { type: string }
+                    title:
+                      type: string
+                      description: Display snapshot only; not canonical.
+                triggeredBy:
+                  type: string
+                  description: >-
+                    Account whose action last triggered this conversation from outside the
+                    thread -- applying the trigger label, reopening. Comments need no record
+                    here: the thread names its own author, and that wins when it does. This
+                    exists because a label leaves no trace in the thread, so without it the
+                    label path has nobody to authorize. Absent means the tracker did not say.
+            status:
+              type: object
+              properties:
+                state:
+                  type: string
+                  description: >-
+                    Where the conversation is: a state of the decision policy's catalog --
+                    new, planning, no-plan, plan-proposed, plan-approved, step-running,
+                    step-done, step-unfinished, plan-complete, failed (README.md#states).
+                    Written only by the operator, from the policy's answer. Absent until the
+                    conversation's first decision: it is new.
+                lastTransition:
+                  type: object
+                  description: >-
+                    The decision that last moved the conversation: the flow's rule, the event,
+                    the states it moved between, when, and which policy revision decided it.
+                  properties:
+                    name:
+                      type: string
+                      description: The rule of the flow that moved it.
+                    event:
+                      type: string
+                      description: What happened, in the catalog's words.
+                    from:
+                      type: string
+                      description: The state it moved from.
+                    to:
+                      type: string
+                      description: The state it moved to.
+                    at:
+                      type: string
+                      format: date-time
+                      description: When.
+                    policy:
+                      type: string
+                      description: >-
+                        A hash of the policy that decided it: the flow, the catalog and the
+                        Rego, as OPA held them. The operator logs it with every decision.
+                lastTurn:
+                  type: object
+                  description: >-
+                    The last turn's report, and all a runner writes on the conversation. What
+                    it means for the conversation is the decision policy's; the operator posts
+                    its comment, then folds its spend, plan and comment id into the fields above
+                    when it decides.
+                  properties:
+                    turn:
+                      type: integer
+                      description: Which turn reported; one with no report for its turn is a lost runner.
+                    step:
+                      type: integer
+                      description: The plan step the turn worked on, by position; absent for planning.
+                    outcome:
+                      type: string
+                      description: >-
+                        What the turn produced, in the catalog's words: plan-written,
+                        questions-asked, plan-rejected, reported-done, reported-blocked,
+                        reported-nothing, turn-cap-reached, budget-exhausted, turn-errored.
+                    detail:
+                      type: string
+                      description: Why, for a person, when there is more to say.
+                    reasons:
+                      type: array
+                      items: { type: string }
+                      description: Why the planner's plan was rejected.
+                    plan:
+                      type: array
+                      description: The plan a planning turn wrote, which replaces the one that stood.
+                      items:
+                        type: object
+                        x-kubernetes-preserve-unknown-fields: true
+                    complexity:
+                      type: integer
+                      description: The planner's rating of the work, 1 to 3.
+                    spend:
+                      type: object
+                      description: >-
+                        What the turn spent: once the operator posted its comment, the model
+                        gateway's count of it, as the comment says. The runner reports tokens
+                        and web searches, no amount: until then, or when the gateway could not
+                        be read, the amount is unset.
+                      properties:
+                        inputTokens: { type: integer }
+                        outputTokens: { type: integer }
+                        webSearches: { type: integer }
+                        amount: { type: number }
+                        currency: { type: string }
+                    comment:
+                      type: string
+                      description: >-
+                        What the turn's agent wrote for the issue, until the operator posts it:
+                        under the role's name, with the turn's spend and the signed marker. Then
+                        it is cleared and commentId set, so it is posted once.
+                    commentId:
+                      type: string
+                      description: The comment the operator posted from this report.
+                    pushed:
+                      type: boolean
+                      description: >-
+                        Whether this turn's push moved the conversation's branch on the code
+                        host. Set by the broker from the pushes it relayed (lastPush), never by
+                        the runner. A role whose capabilities.scm is read or none never pushes.
+                    commits:
+                      type: array
+                      items: { type: string }
+                      description: >-
+                        The first line of each commit this turn added to the branch, oldest
+                        first: the newest 50, and 200 characters of each. Empty when the turn
+                        pushed nothing.
+                    branch:
+                      type: string
+                      description: The conversation's branch, the only one a turn may push.
+                    skills:
+                      type: array
+                      description: >-
+                        The AgentSkills the turn installed for its agent -- what the agent had,
+                        even if a tag later moves. Empty when the workspace lists none, and when
+                        one could not be installed, in which case the agent did not run.
+                      items:
+                        type: object
+                        properties:
+                          name:
+                            type: string
+                            description: The AgentSkill, which is the skills' prefix.
+                          version:
+                            type: string
+                            description: Its version, a tag.
+                          commit:
+                            type: string
+                            description: The commit the tag resolved to when it was fetched.
+                phase:
+                  type: string
+                  # Implied by the state's kind and kept beside it for what already reads it:
+                  # initial Pending, running Running, parked AwaitingHuman, stopped Failed. No
+                  # Done: a resolved work item is DELETED, not marked -- the tracker owns the
+                  # notion of finished.
+                  enum: [Pending, Running, AwaitingHuman, Failed]
+                planApprovedBy:
+                  type: string
+                  description: >-
+                    Account whose approval command approved the current plan, recorded by the
+                    operator when the decision policy accepted it (a transition that approves).
+                    Absent means the plan is not approved. Cleared when a new plan is written,
+                    so consent never carries across a rewrite.
+                message: { type: string }
+                pvcName: { type: string }
+                branch: { type: string }
+                mergeRequestUrl:
+                  type: string
+                  description: >-
+                    The merge request for the conversation's branch, opened by the operator
+                    with the workspace's SCM token when the decision policy moves the
+                    conversation to plan-complete and the code host's branch has commits
+                    beyond the base. Updated, and announced on the issue again, when it
+                    completes again after a turn's push moved the branch. Merging it is a
+                    person's call; a merge that closes the issue deletes the conversation.
+                mergeRequestCommit:
+                  type: string
+                  description: >-
+                    The commit the issue was last told the merge request shows: lastPush's
+                    commit when the operator announced it. Absent when no push was recorded
+                    then.
+                lastPush:
+                  type: object
+                  description: >-
+                    The last push the broker relayed to the code host for the conversation's
+                    branch, and the code host accepted. Written by the broker only.
+                  properties:
+                    turn:
+                      type: integer
+                      description: The turn whose pod sent the push.
+                    commit:
+                      type: string
+                      description: The commit the push moved the branch to.
+                complexity:
+                  type: integer
+                  minimum: 1
+                  maximum: 3
+                  description: >-
+                    Overall task complexity from triage (for logging/UX). Reserved for the triage/escalation roadmap; nothing reads it yet.
+                estimate:
+                  type: object
+                  description: >-
+                    ROADMAP PLACEHOLDER. The pre-spend cost ceiling triage will post with its
+                    plan; never written today.
+                  properties:
+                    worstCase: { type: number }
+                plan:
+                  type: array
+                  description: >-
+                    Ordered triage plan, one entry per step. A role may appear in several
+                    steps, at the same level or another: a step is identified by its position
+                    in this list, never by its role and level.
+                  items:
+                    type: object
+                    properties:
+                      role: { type: string }
+                      # Levels are workspace-defined (1=junior..N by convention); not capped at 3.
+                      level: { type: integer, minimum: 1 }
+                      order: { type: integer }
+                      objective:
+                        type: string
+                        maxLength: 2000
+                        description: >-
+                          What this role must accomplish in this step, written by triage. It
+                          is model-generated text that becomes part of the staffed agent's
+                          prompt, which is why it is length-bounded.
+                      state:
+                        type: string
+                        enum: [pending, running, awaiting-human, escalated, done, failed, skipped]
+                        description: >-
+                          Where this step is. done: its agent reported its part finished --
+                          a clean stop alone is not done. awaiting-human: it is not done and
+                          a comment resumes it; the agent is blocked, did not say, or ran out
+                          of turns or budget, and waitingFor.reason says which. failed: its
+                          turn broke. skipped: a flow moved past it unfinished (the default flow
+                          never does). escalated is a ROADMAP PLACEHOLDER: nothing writes it.
+                      jobName: { type: string }
+                      # Provider id of the comment this turn posted, when the provider
+                      # returns one; links the plan step to the thread.
+                      commentId: { type: string }
+                      spend:
+                        type: object
+                        properties:
+                          inputTokens: { type: integer }
+                          outputTokens: { type: integer }
+                          webSearches: { type: integer }
+                          amount: { type: number }
+                spend:
+                  type: object
+                  description: >-
+                    What the issue has spent: the model gateway's count of its key, over
+                    every turn of every conversation the issue had -- a closed and reopened
+                    issue keeps its spend -- and USD 0.01 for each of its web searches
+                    (webSearches), which the gateway cannot count. What a runner reported
+                    counts only while the gateway cannot be read.
+                  properties:
+                    inputTokens: { type: integer }
+                    outputTokens: { type: integer }
+                    webSearches: { type: integer }
+                    amount: { type: number }
+                    currency: { type: string }
+                turn:
+                  type: integer
+                  description: Turn counter; job names carry it so turns cannot collide.
+                observedGeneration:
+                  type: integer
+                  description: >-
+                    metadata.generation this status was produced from. If it lags, the
+                    operator has not yet acted on the current spec.
+                operatorVersion:
+                  type: string
+                  description: >-
+                    Operator build that last wrote this status. During a rolling upgrade it
+                    tells you which objects the new binary has touched.
+                waitingFor:
+                  type: object
+                  description: >-
+                    Why the conversation is parked and who must act next, for a person
+                    reading it. It is NOT what decisions read: what a comment or a finished
+                    turn does is the decision policy's, from the state and the facts, and
+                    every decision is logged with its rule and outcome. kind "role" is designed
+                    and not built -- nothing writes it.
+                  required: [kind]
+                  properties:
+                    kind: { type: string, enum: [human, role] }
+                    name: { type: string }
+                    reason:
+                      type: string
+                      description: >-
+                        Why it is waiting. All of these are the same to the operator --
+                        nothing running, your move -- and very different to you.
+                        TurnComplete: the agent finished a turn -- for a plan step, it says
+                        the step is done; review what it did.
+                        StepBlocked: the agent cannot finish its step without you -- an
+                        answer, a decision, access. What it needs is in the thread; your
+                        comment resumes the same step.
+                        StepOutcomeUnknown: the agent did not say whether its step is done,
+                        so it is not treated as done; a comment resumes the same step.
+                        TurnCapReached / BudgetExhausted: it ran out of turns or money.
+                        PlanProposed: triage staffed the work; the plan is in the thread.
+                        AwaitingClarification: triage could not plan yet and asked questions
+                        in the thread -- or, after a finished plan, answered a comment without
+                        planning more. Nothing failed -- answer it and it continues.
+                        PlanRejected: triage produced a plan the operator refused, or no valid
+                        plan at all; the reasons are in the thread and triage reads them on
+                        its next turn.
+                        PlanApproved: someone entitled to authorise spending said the
+                        approval command; the plan may now run.
+                        ApprovalRefused: someone said the approval command who may not
+                        authorise spending here. The plan still stands and nothing was spent.
+                        InsufficientRole: whoever asked may not run the agent here. The request
+                        was refused and the conversation left as it was; the comment says which
+                        role map applied, and the next allowed comment continues.
+                        RoleLookupFailed: the tracker did not answer when asked for the role of
+                        whoever asked. Nothing ran; comment again to retry.
+                        UnattributedTrigger: the tracker did not say who asked, and the
+                        workspace requires it (tracker.<driver>.requireAttributedTrigger).
+                        ApproverMissing: the flow moves this on by itself only on the authority
+                        of whoever approved the plan, and nobody did -- the approval gate was
+                        turned on after the plan started. A comment from someone allowed
+                        continues it.
+                        A rule's name: a flow other than the default parked it, by that rule.
+                        Deliberately not an enum: a reason the API rejected would fail the
+                        status write and lose the turn's record over a diagnostic string.
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      type: { type: string }
+                      status: { type: string }
+                      reason: { type: string }
+                      message: { type: string }
+                      lastTransitionTime: { type: string, format: date-time }
+              x-kubernetes-preserve-unknown-fields: true

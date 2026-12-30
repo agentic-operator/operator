@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling==1.30.1"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agentic-broker"
+version = "0.1.0"
+description = "The agentic operator's broker: each turn's git, skills, report and web fetch."
+requires-python = ">=3.10,<3.14"
+license = "Apache-2.0"
+authors = [{ name = "Behdad Khoshkhu" }]
+dependencies = [
+  "fastapi==0.138.0",
+  "starlette==1.10.0",
+  "uvicorn[standard]==0.49.0",
+  "httpx==0.29.0",
+  "kubernetes==36.0.2",
+  "python-gitlab==8.4.0",
+  "pydantic==2.13.4",
+]
+
+[project.scripts]
+agentic-broker = "agentic_operator.broker.main:main"
+
+[dependency-groups]
+test = ["pytest==9.1.1", "mypy==2.1.0"]
+
+# The shared parts this takes, their own parts included: its image installs these and no others,
+# and tests/test_isolation.py holds its imports to them. Never a dependency: no name of ours is
+# ever looked up on an index (docs/DESIGN.md#build-and-release).
+[tool.agentic]
+parts = ["common", "kube", "providers"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agentic_operator"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+explicit_package_bases = true
+mypy_path = "src"
+files = ["src"]
+
+# Imports with no types: anything else missing is an error, a part without its marker included.
+[[tool.mypy.overrides]]
+module = ["kubernetes.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

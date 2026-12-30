@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secrets / local config (never commit real secrets)
+.env
+*.env
+*.secret.yaml
+secret.*.yaml
+secrets.*.yaml
+*.kubeconfig
+kubeconfig
+
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Task runner checksums
+.task/
+
+# End-to-end runs: records, logs, kubeconfigs of the throwaway cluster
+out/
+
+# A packaged chart (helm package)
+*.tgz
+
+# Worktrees, and coding assistants' own settings, notes, specs and plans
+.worktrees/
+.superpowers/
+docs/superpowers/
+.claude/settings.local.json

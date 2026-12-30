@@ -1,0 +1,25 @@
+# The first mocked code host: the e2e/fixtures.py workspaces main (acme/main), budget
+# (acme/budget), left (acme/left), scribe (acme/scribe), runtime (acme/runtime), older
+# (acme/older), audit (acme/audit), fetch (acme/fetch), thrifty (acme/thrifty) and my-project
+# (acme/example). Tokens are test values for this throwaway stack only.
+# Access levels are GitLab's: 10 guest, 30 developer, 40 maintainer.
+accounts:
+  - {id: 1, username: root, token: e2e-root-token, admin: true}
+  - {id: 4471, username: agentic, token: e2e-tracker-token}   # the operator's account
+  - {id: 4472, username: pusher, token: e2e-push-token}       # the code host token's account
+  - {id: 9, username: alice, token: e2e-alice-token}          # asks for work
+  - {id: 10, username: bob, token: e2e-bob-token}             # approves
+  - {id: 12, username: gus, token: e2e-gus-token}              # a guest: no role here (S35)
+  - {id: 66, username: mallory, token: e2e-mallory-token}     # no member
+projects:
+  - {id: 1, path: acme/main, members: {4471: 30, 4472: 30, 9: 30, 10: 40, 12: 10}}
+  - {id: 2, path: acme/budget, members: {4471: 30, 4472: 30, 9: 30, 10: 40}}
+  - {id: 3, path: acme/left, members: {4471: 30, 4472: 30, 9: 30, 10: 40}}
+  - {id: 4, path: acme/scribe, members: {4471: 30, 4472: 30, 9: 30, 10: 40}}  # N1's alone
+  - {id: 5, path: acme/runtime, members: {4471: 30, 4472: 30, 9: 30, 10: 40}}  # S24's
+  - {id: 6, path: acme/older, members: {4471: 30, 4472: 30, 9: 30, 10: 40}}    # S25's
+  - {id: 7, path: acme/audit, members: {4471: 30, 4472: 30, 9: 30, 10: 40}}    # S26's alone
+  - {id: 8, path: acme/fetch, members: {4471: 30, 4472: 30, 9: 30, 10: 40}}    # S29's
+  - {id: 9, path: acme/thrifty, members: {4471: 30, 4472: 30, 9: 30, 10: 40}}  # S34's
+  - {id: 10, path: acme/example, members: {4471: 30, 4472: 30, 9: 30, 10: 40}}  # S36's alone
+  - {id: 11, path: gus/main, forked_from: 1, members: {12: 50}}  # gus's fork of acme/main (S37)

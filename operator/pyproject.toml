@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling==1.30.1"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agentic-operator"
+version = "0.1.0"
+description = "The agentic operator: decides, from each workspace's flow, what every issue's agents do next."
+requires-python = ">=3.10,<3.14"
+license = "Apache-2.0"
+authors = [{ name = "Behdad Khoshkhu" }]
+dependencies = [
+  "kopf==1.44.6",
+  "httpx==0.29.0",
+  "Jinja2==3.1.6",
+  "PyYAML==6.0.4",
+  "kubernetes==36.0.2",
+  "pydantic==2.13.4",
+]
+
+[dependency-groups]
+test = ["pytest==9.1.1", "mypy==2.1.0", "claude-agent-sdk==0.2.205"]
+
+# The shared parts this takes, their own parts included: its image installs these and no others,
+# and tests/test_isolation.py holds its imports to them. Never a dependency: no name of ours is
+# ever looked up on an index (docs/DESIGN.md#build-and-release).
+[tool.agentic]
+parts = ["common", "kube", "providers"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agentic_operator"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+explicit_package_bases = true
+mypy_path = "src"
+files = ["src"]
+
+# Imports with no types: anything else missing is an error, a part without its marker included.
+[[tool.mypy.overrides]]
+module = ["kubernetes.*", "yaml"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

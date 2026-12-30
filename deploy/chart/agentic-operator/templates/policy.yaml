@@ -1,0 +1,16 @@
+{{- /*
+The decision policy OPA runs beside the operator (README.md#the-decision-flow): the operator's catalog and
+Rego, shipped with the chart, and the flow -- yours from policy.flow, or the default.
+The operator's pods carry a checksum of this, so a changed flow rolls them: there is no hot
+reload, and the pre-install/pre-upgrade check (policy-check.yaml) has already passed it.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agentic-operator.fullname" . }}-policy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentic-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: policy
+data:
+  {{- include "agentic-operator.policyData" . | nindent 2 }}

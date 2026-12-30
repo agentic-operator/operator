@@ -1,0 +1,13 @@
+# The second mocked code host: the workspace right (other/right), whose issue #1 collides with
+# left's on the first (S16). The same people, with tokens of their own here, as accounts on
+# two GitLabs have: a client that reached the wrong host with this host's token, or the right
+# host with the other's, is refused.
+accounts:
+  - {id: 1, username: root, token: e2e-2-root-token, admin: true}
+  - {id: 4471, username: agentic, token: e2e-2-tracker-token}
+  - {id: 4472, username: pusher, token: e2e-2-push-token}
+  - {id: 9, username: alice, token: e2e-2-alice-token}
+  - {id: 10, username: bob, token: e2e-2-bob-token}
+  - {id: 66, username: mallory, token: e2e-2-mallory-token}
+projects:
+  - {id: 1, path: other/right, members: {4471: 30, 4472: 30, 9: 30, 10: 40}}

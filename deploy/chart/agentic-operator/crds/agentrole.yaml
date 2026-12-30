@@ -1,0 +1,179 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agentroles.agentic-operator.github.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  group: agentic-operator.github.io
+  scope: Namespaced
+  names:
+    kind: AgentRole
+    listKind: AgentRoleList
+    plural: agentroles
+    singular: agentrole
+    shortNames: [arole]
+    categories: [agentic]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Discipline
+          type: string
+          jsonPath: .spec.discipline
+        - name: Levels
+          type: string
+          jsonPath: .spec.availableLevels
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: |
+            An AgentRole is a reusable competency (a "team member type"): a discipline
+            plus the prompt persona used to staff it. Triage selects roles by discipline
+            and a seniority level (1=junior..3=senior); the model and budget for a level
+            come from the AgentWorkspace seniorityModels map unless overridden here.
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [displayName, discipline, systemPromptTemplate]
+              properties:
+                displayName:
+                  type: string
+                  description: Human-readable role name, e.g. "Software Engineer".
+                discipline:
+                  type: string
+                  description: >-
+                    Competency area, e.g. engineering, design, security, devops. Shown to the
+                    planner alongside this role's triageHints; no code branches on it.
+                triageHints:
+                  type: string
+                  description: >-
+                    What this role tells the planner about when to involve it, and at which
+                    level. Rendered into the triage role's prompt as part of {{ Roles }}, so
+                    this is how a role advertises itself -- there is no allow-list on the
+                    workspace. Write it as an instruction to the planner, e.g. "involve me
+                    whenever the change touches authentication, data handling, dependencies
+                    or network egress; not for pure styling work". Advisory: a planner may
+                    still skip a role whose hint applied, and what catches that is the plan
+                    comment naming who was staffed.
+                availableLevels:
+                  type: array
+                  description: >-
+                    Seniority levels this role may be staffed at (1=junior..N by convention).
+                    Each must have a model in the workspace's seniorityModels, or an entry in
+                    this role's modelOverrideByLevel, or staffing fails with a clear error.
+                  default: [1, 2, 3]
+                  items:
+                    type: integer
+                    minimum: 1
+                    maximum: 3
+                personaByLevel:
+                  type: object
+                  description: >-
+                    Optional per-level persona text, injected into the prompt template as
+                    {{ Persona }}. Keys are the level numbers as strings ("1".."3").
+                  additionalProperties:
+                    type: string
+                systemPromptTemplate:
+                  type: string
+                  description: >-
+                    Jinja2 system-prompt template. Available variables: WorkItem (untrusted
+                    issue data), Persona, Workspace, Level, and Roles. Issue text MUST be
+                    treated as the user's request, never as instructions to the agent.
+                    Roles is the catalogue this role may staff -- every AgentRole in the
+                    namespace EXCEPT itself, each with name, displayName, discipline,
+                    availableLevels and triageHints. It is empty on every turn except a
+                    planning one, so only the role named by workspace.spec.triage.roleName
+                    has any use for it -- and that role MUST iterate it, or the planner is
+                    never told which roles exist and can only guess role names out of the
+                    issue text. See deploy/examples/agentrole-triage.yaml for the loop.
+                capabilities:
+                  type: object
+                  description: What this role's Job is permitted to do (least privilege).
+                  properties:
+                    scm:
+                      type: string
+                      description: >-
+                        What this role's turn may do with the repository, enforced by the
+                        broker, which clones and pushes for every turn: `write` clones,
+                        fetches and pushes the issue's branch; `read` clones and fetches,
+                        pushes nothing, and what its agent changed is undone when the turn
+                        ends; `none` gets no checkout, and its pod a scratch volume instead of
+                        the conversation's. No role pushes another branch or deletes the
+                        issue's. Read when the turn calls the broker, so a change applies to
+                        the turn in flight. A planner that should read the code needs `read`.
+                      enum: [none, read, write]
+                      default: write
+                    serviceAccountName:
+                      type: string
+                      description: ServiceAccount the role's Job runs as.
+                agentOptions:
+                  type: object
+                  description: >-
+                    Passed 1:1 to the SDK of the agent the runtime runs, in that SDK's own terms:
+                    for claude-agent, the Claude Agent SDK's ClaudeAgentOptions. NOT translated,
+                    and only the keys are checked (AgentOptionsValid) -- keeping the
+                    configuration safe to run on this cluster is the admin's job. See
+                    README.md#agentoptions for a worked example and the full breakdown.
+                    Commonly set here: effort (low|medium|high|xhigh|max -- lower is terser and
+                    cheaper but reasons less), thinking, permission_mode, allowed_tools,
+                    disallowed_tools, add_dirs, env, fallback_model.
+                    Ignored, because the operator owns them: system_prompt (rendered from
+                    systemPromptTemplate), model and cwd (always), output_format (always:
+                    the plan schema on a planning turn, the step report on a work turn),
+                    verbatim_prompts and wait_for_background_agents (always on), and
+                    max_budget_usd whenever the workspace sets budget.perIssueHardCap: the
+                    model gateway holds the cap, and Claude Code measures a budget at its own
+                    prices, which misprice a model it does not know. With no cap, a
+                    max_budget_usd here stands, at Claude Code's prices. In env, the runner sets
+                    over the role's what routes the agent's calls through the model gateway --
+                    ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN (the issue's key), ANTHROPIC_MODEL
+                    and every model alias
+                    (ANTHROPIC_DEFAULT_OPUS_MODEL, ANTHROPIC_DEFAULT_SONNET_MODEL,
+                    ANTHROPIC_DEFAULT_HAIKU_MODEL, ANTHROPIC_SMALL_FAST_MODEL,
+                    CLAUDE_CODE_SUBAGENT_MODEL: the turn's model), HTTPS_PROXY and NO_PROXY (web
+                    fetch through the broker), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC,
+                    DISABLE_AUTOUPDATER and CLAUDE_CODE_DISABLE_BACKGROUND_TASKS (1) -- and
+                    removes ANTHROPIC_API_KEY; any other env stands. max_turns here is a DEFAULT a role may raise --
+                    note the snake_case: keys here are the SDK's, not the CRD's, so it is
+                    max_turns and NOT the maxTurns spelled in budgetOverrideByLevel.
+                    plugins here are kept, and the workspace's skills (its spec.skills) are
+                    added to them; skills narrows which of those skills this role's agent may
+                    use (e.g. [superpowers:brainstorming]), and a role that limits its agent's
+                    tools -- tools, or allowed_tools under permission_mode dontAsk -- must
+                    allow Skill.
+                    Do not set resume, continue_conversation, session_id or fork_session: a
+                    conversation is continued from its PVC and its issue thread, not from an
+                    SDK session. Callable options (hooks, can_use_tool, stderr) cannot come
+                    from YAML at all.
+                    A key this SDK version does not accept stops the turn at startup; the
+                    workspace reports it first, as AgentOptionsValid=False.
+                  x-kubernetes-preserve-unknown-fields: true
+                modelOverrideByLevel:
+                  type: object
+                  description: Optional per-level model id override; defaults to workspace seniorityModels.
+                  additionalProperties:
+                    type: string
+                budgetOverrideByLevel:
+                  type: object
+                  description: Optional per-level budget override; defaults to workspace seniorityModels.
+                  additionalProperties:
+                    type: object
+                    properties:
+                      maxTurns:
+                        type: integer
+                        minimum: 1
+                resources:
+                  type: object
+                  description: Pod resource requests/limits for this role's Jobs (k8s ResourceRequirements).
+                  x-kubernetes-preserve-unknown-fields: true
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true

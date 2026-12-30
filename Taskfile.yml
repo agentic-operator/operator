@@ -1,0 +1,213 @@
+version: '3'
+
+# All build/test/lint steps run inside containers - nothing is installed on the host.
+# kubectl/helm use the ambient kubeconfig (set KUBECONFIG to target a cluster).
+
+vars:
+  REGISTRY: '{{.REGISTRY | default "ghcr.io/agentic-operator"}}'
+  TAG: '{{.TAG | default "dev"}}'
+  DEV_IMAGE: 'agentic-operator-dev:{{.TAG | default "dev"}}'
+  # The decision policy (README.md#the-decision-flow): the operator's catalog and Rego, and the
+  # default flow.
+  POLICY: deploy/chart/agentic-operator/files/policy
+  # The OPA build that checks and runs the policy; docker/dev.Dockerfile copies the same one.
+  OPA_IMAGE: openpolicyagent/opa:1.23.3-static
+  OPA_TEST: >-
+    opa check --strict {{.POLICY}}/engine.rego {{.POLICY}}/validate.rego tests/policy &&
+    opa test agentic.catalog:{{.POLICY}}/catalog.yaml agentic.flow:{{.POLICY}}/default-flow.yaml
+    {{.POLICY}}/engine.rego {{.POLICY}}/validate.rego tests/policy
+
+tasks:
+  default:
+    cmds:
+      - task --list
+    silent: true
+
+  dev-image:
+    desc: Build the container image used for lint/type-check/test.
+    sources:
+      - pyproject.toml
+      - docker/dev.Dockerfile
+      - '*/pyproject.toml'
+      - '*/src/**/*.py'
+      - shared/*/pyproject.toml
+      - shared/*/src/**/*.py
+    cmds:
+      - TAG={{.TAG}} docker buildx bake --load dev
+
+  lint:
+    desc: Lint with ruff.
+    deps: [dev-image]
+    cmds:
+      - docker run --rm -v {{.ROOT_DIR}}:/work -w /work {{.DEV_IMAGE}} ruff check .
+
+  fmt:
+    desc: Auto-format with ruff.
+    deps: [dev-image]
+    cmds:
+      - docker run --rm -v {{.ROOT_DIR}}:/work -w /work {{.DEV_IMAGE}} ruff format .
+
+  typecheck:
+    desc: Type-check with mypy, each app and shared part in its own directory, and the e2e suite.
+    deps: [dev-image]
+    cmds:
+      - >-
+        docker run --rm -v {{.ROOT_DIR}}:/work -w /work {{.DEV_IMAGE}} sh -c
+        'for d in shared/common shared/kube shared/providers operator receiver broker runner-claude-agent;
+        do (cd "$d" && mypy) || exit 1; done && mypy e2e'
+
+  test:
+    desc: Run the top-level tests (pytest) and the decision policy's own tests (opa test).
+    deps: [dev-image]
+    cmds:
+      # Check 1 reads bake's own resolution of docker-bake.hcl (tests/test_isolation.py).
+      - mkdir -p out && CACHE=gha docker buildx bake --print apps tests e2e > out/bake.json
+      - docker run --rm -v {{.ROOT_DIR}}:/work -w /work {{.DEV_IMAGE}} pytest -q
+      - docker run --rm -v {{.ROOT_DIR}}:/work -w /work {{.DEV_IMAGE}} sh -c '{{.OPA_TEST}}'
+
+  policy-check:
+    desc: "Validate a flow with the operator's validator, in OPA (FLOW=path; default: the default flow)."
+    vars:
+      FLOW: '{{.FLOW | default (print .POLICY "/default-flow.yaml")}}'
+    cmds:
+      - >-
+        docker run --rm -v {{.ROOT_DIR}}:/w -w /w {{.OPA_IMAGE}} eval --fail-defined --format pretty
+        -d agentic.catalog:{{.POLICY}}/catalog.yaml -d agentic.flow:{{.FLOW}}
+        -d {{.POLICY}}/engine.rego -d {{.POLICY}}/validate.rego 'data.agentic.validate.messages[_]'
+
+  policy-diagram:
+    desc: "Draw the default flow as docs/diagrams/default-flow.svg, from the flow itself."
+    deps: [dev-image]
+    cmds:
+      - >-
+        docker run --rm -v {{.ROOT_DIR}}:/work -w /work {{.DEV_IMAGE}}
+        python -m agentic_operator.policy.diagram > docs/diagrams/default-flow.dot
+      - task: docs-diagrams
+
+  docs-diagrams:
+    desc: Render docs/diagrams/*.dot to SVG with Graphviz.
+    sources:
+      - docs/diagrams/*.dot
+    generates:
+      - docs/diagrams/*.svg
+    cmds:
+      - >-
+        docker run --rm -v {{.ROOT_DIR}}/docs/diagrams:/d -w /d alpine:3.22.2 sh -c
+        'apk add -q --no-cache graphviz=12.2.1-r0 font-dejavu=2.37-r6 >/dev/null &&
+        for f in *.dot; do dot -Tsvg "$f" -o "${f%.dot}.svg"; done'
+
+  ci:
+    desc: What CI runs on every push -- lint, types, the top-level tests, every app's and part's own tests, the images.
+    cmds:
+      - task: lint
+      - task: typecheck
+      - task: test
+      - task: test-apps
+      - task: build
+      - task: check-images
+
+  e2e:
+    desc: >-
+      The end-to-end suite (e2e/): the product on a throwaway k3s, with a mocked GitLab and a
+      mocked Claude API -- what CI runs. Pytest arguments go after --, e.g. task e2e -- -k s04.
+    env:
+      E2E_NET: '{{.E2E_NET | default "172.31.250"}}'
+      E2E_BUILD: '{{.E2E_BUILD | default "true"}}'
+      E2E_MIN_MEMORY_GIB: '{{.E2E_MIN_MEMORY_GIB | default "6"}}'
+    cmds:
+      - defer: sh e2e/stack.sh down mocked
+      - sh e2e/stack.sh preflight
+      - sh e2e/stack.sh build
+      - sh e2e/stack.sh up mocked
+      # Deferred after the stack's own, so it runs first: the records merged while the mocks
+      # still answer.
+      - defer: >-
+          docker compose -p agentic-e2e -f e2e/compose.yaml --profile driver run --rm
+          -e E2E_PROFILE=mocked driver python -m e2e.harness.records merge out/e2e/mocked
+      - >-
+        docker compose -p agentic-e2e -f e2e/compose.yaml --profile driver run --rm
+        -e E2E_PROFILE=mocked driver python -m e2e.bootstrap --profile mocked
+      - >-
+        docker compose -p agentic-e2e -f e2e/compose.yaml --profile driver run --rm
+        -e E2E_PROFILE=mocked driver pytest -p no:cacheprovider -n 4 e2e/scenarios
+        --junitxml=out/e2e/mocked/junit.xml {{.CLI_ARGS}}
+
+  e2e-live:
+    desc: >-
+      The live run (e2e/): the product on a throwaway k3s with GitLab CE, a GitLab Runner and the
+      real model -- on demand, under 1 USD. Needs a spend-limited ANTHROPIC_API_KEY in the shell.
+      Pytest arguments go after --, e.g. task e2e-live -- -k s14.
+    env:
+      E2E_NET: '{{.E2E_NET | default "172.31.250"}}'
+      E2E_BUILD: '{{.E2E_BUILD | default "true"}}'
+      E2E_MIN_MEMORY_GIB: '{{.E2E_MIN_MEMORY_GIB | default "6"}}'
+      E2E_PROFILE: live
+    preconditions:
+      - sh: test -n "$ANTHROPIC_API_KEY"
+        msg: "The live run calls the real model: export a spend-limited ANTHROPIC_API_KEY first."
+    cmds:
+      - defer: sh e2e/stack.sh down live
+      - sh e2e/stack.sh preflight
+      - sh e2e/stack.sh build
+      - sh e2e/stack.sh up live
+      # The key reaches the driver by name only (-e ANTHROPIC_API_KEY), never on a command line;
+      # the merge scrubs it from the records (e2e.harness.records.secrets_of).
+      - defer: >-
+          docker compose -p agentic-e2e -f e2e/compose.yaml --profile driver run --rm
+          -e E2E_PROFILE=live -e ANTHROPIC_API_KEY driver
+          python -m e2e.harness.records merge out/e2e/live
+      - sh e2e/stack.sh live-gitlab live
+      - >-
+        docker compose -p agentic-e2e -f e2e/compose.yaml --profile driver run --rm
+        -e E2E_PROFILE=live driver python -m e2e.live.gitlab_ce
+      - sh e2e/stack.sh live-runner live
+      - >-
+        docker compose -p agentic-e2e -f e2e/compose.yaml --profile driver run --rm
+        -e E2E_PROFILE=live -e ANTHROPIC_API_KEY driver python -m e2e.bootstrap --profile live
+      - >-
+        docker compose -p agentic-e2e -f e2e/compose.yaml --profile driver run --rm
+        -e E2E_PROFILE=live -e ANTHROPIC_API_KEY driver pytest -p no:cacheprovider -n 3
+        e2e/scenarios --junitxml=out/e2e/live/junit.xml {{.CLI_ARGS}}
+
+  build:
+    desc: Build the images at the same time (docker-bake.hcl); `task build -- runner-claude-agent` builds one.
+    cmds:
+      - REGISTRY={{.REGISTRY}} TAG={{.TAG}} docker buildx bake --load {{.CLI_ARGS | default "apps"}}
+
+  check-images:
+    desc: Check 4 -- each image `task build` tagged holds its app's own code and its parts', and nothing else.
+    cmds:
+      - for app in operator receiver broker runner-claude-agent; do sh docker/check-image.sh "$app" "{{.REGISTRY}}/$app:{{.TAG}}" || exit 1; done
+
+  test-apps:
+    desc: Each app's and shared part's tests and mypy, each in its own image, at the same time; `task test-apps -- runner-claude-agent-test` runs one.
+    cmds:
+      - docker buildx bake {{.CLI_ARGS | default "tests"}}
+
+  push:
+    desc: Build and push the images to the registry.
+    cmds:
+      - REGISTRY={{.REGISTRY}} TAG={{.TAG}} docker buildx bake --push apps
+
+  crds-apply:
+    desc: Install/update the CRDs on the cluster (run before deploy).
+    cmds:
+      - kubectl apply -f deploy/chart/agentic-operator/crds/
+
+  helm-lint:
+    desc: Lint the Helm chart.
+    cmds:
+      - helm lint deploy/chart/agentic-operator
+
+  deploy:
+    desc: Install/upgrade the operator + receiver via Helm.
+    cmds:
+      - >-
+        helm upgrade --install agentic-operator deploy/chart/agentic-operator
+        --namespace agentic-system --create-namespace
+        --set image.registry={{.REGISTRY}} --set image.tag={{.TAG}}
+
+  undeploy:
+    desc: Uninstall the operator + receiver.
+    cmds:
+      - helm uninstall agentic-operator --namespace agentic-system

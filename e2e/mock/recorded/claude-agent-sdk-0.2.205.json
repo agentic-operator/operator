@@ -1,0 +1,1301 @@
+{
+ "sdk": "claude-agent-sdk 0.2.205",
+ "cli": "2.1.358",
+ "recorded_with": "e2e/mock/probe.py, 2026-12-28, on claude-haiku-5-5: a Write turn, a Bash turn whose command exits 3, a turn stopped at max_budget_usd 0.002, and a turn that loads WebFetch and calls it. Of the tools only their names, and of the CLI's own reminders the short ones.",
+ "requests": [
+  {
+   "method": "POST",
+   "path": "/v1/messages",
+   "query": "beta=true",
+   "headers": {
+    "content-type": "application/json",
+    "anthropic-beta": "interleaved-thinking-2025-05-14,context-management-2025-06-27,claude-code-20250219,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,thinking-display-updates-2026-08-18",
+    "anthropic-version": "2023-06-01"
+   },
+   "body": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 128000,
+    "stream": true,
+    "thinking": {
+     "type": "adaptive",
+     "display": "updates"
+    },
+    "output_config": {
+     "effort": "medium"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "system": [
+     {
+      "type": "text",
+      "text": "x-anthropic-billing-header: cc_version=2.1.358.d90; cc_entrypoint=sdk-py;"
+     },
+     {
+      "type": "text",
+      "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK."
+     },
+     {
+      "type": "text",
+      "text": "You are an engineer."
+     }
+    ],
+    "tools": [
+     {
+      "name": "Agent"
+     },
+     {
+      "name": "Bash"
+     },
+     {
+      "name": "Edit"
+     },
+     {
+      "name": "Glob"
+     },
+     {
+      "name": "Grep"
+     },
+     {
+      "name": "ListAgents"
+     },
+     {
+      "name": "Read"
+     },
+     {
+      "name": "ReportFindings"
+     },
+     {
+      "name": "ScheduleWakeup"
+     },
+     {
+      "name": "Skill"
+     },
+     {
+      "name": "StructuredOutput",
+      "input_schema": {
+       "additionalProperties": false,
+       "properties": {
+        "outcome": {
+         "description": "done: your part of this is finished, and the next step may start. blocked: you cannot finish it without a person -- an answer, a decision, or access.",
+         "enum": [
+          "done",
+          "blocked"
+         ],
+         "title": "Outcome",
+         "type": "string"
+        },
+        "summary": {
+         "description": "For the issue thread: what you did. If you are blocked, exactly what you need and from whom.",
+         "title": "Summary",
+         "type": "string"
+        }
+       },
+       "required": [
+        "outcome",
+        "summary"
+       ],
+       "title": "StepReport",
+       "type": "object"
+      }
+     },
+     {
+      "name": "ToolSearch"
+     },
+     {
+      "name": "Workflow"
+     },
+     {
+      "name": "DeferredToolPlaceholder",
+      "defer_loading": true
+     },
+     {
+      "name": "Write"
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system-reminder>\n(trimmed)\n</system-reminder>\n"
+       },
+       {
+        "type": "text",
+        "text": "Write a.txt.\n```e2e-script\n- write: {path: a.txt, content: hi}\n- result: {outcome: done, summary: wrote a.txt}\n```"
+       }
+      ]
+     },
+     {
+      "role": "system",
+      "content": [
+       {
+        "type": "text",
+        "text": "(trimmed)"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v1/messages",
+   "query": "beta=true",
+   "headers": {
+    "content-type": "application/json",
+    "anthropic-beta": "interleaved-thinking-2025-05-14,context-management-2025-06-27,claude-code-20250219,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,thinking-display-updates-2026-08-18",
+    "anthropic-version": "2023-06-01"
+   },
+   "body": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 128000,
+    "stream": true,
+    "thinking": {
+     "type": "adaptive",
+     "display": "updates"
+    },
+    "output_config": {
+     "effort": "medium"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "system": [
+     {
+      "type": "text",
+      "text": "x-anthropic-billing-header: cc_version=2.1.358.d90; cc_entrypoint=sdk-py;"
+     },
+     {
+      "type": "text",
+      "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK."
+     },
+     {
+      "type": "text",
+      "text": "You are an engineer."
+     }
+    ],
+    "tools": [
+     {
+      "name": "Agent"
+     },
+     {
+      "name": "Bash"
+     },
+     {
+      "name": "Edit"
+     },
+     {
+      "name": "Glob"
+     },
+     {
+      "name": "Grep"
+     },
+     {
+      "name": "ListAgents"
+     },
+     {
+      "name": "Read"
+     },
+     {
+      "name": "ReportFindings"
+     },
+     {
+      "name": "ScheduleWakeup"
+     },
+     {
+      "name": "Skill"
+     },
+     {
+      "name": "StructuredOutput",
+      "input_schema": {
+       "additionalProperties": false,
+       "properties": {
+        "outcome": {
+         "description": "done: your part of this is finished, and the next step may start. blocked: you cannot finish it without a person -- an answer, a decision, or access.",
+         "enum": [
+          "done",
+          "blocked"
+         ],
+         "title": "Outcome",
+         "type": "string"
+        },
+        "summary": {
+         "description": "For the issue thread: what you did. If you are blocked, exactly what you need and from whom.",
+         "title": "Summary",
+         "type": "string"
+        }
+       },
+       "required": [
+        "outcome",
+        "summary"
+       ],
+       "title": "StepReport",
+       "type": "object"
+      }
+     },
+     {
+      "name": "ToolSearch"
+     },
+     {
+      "name": "Workflow"
+     },
+     {
+      "name": "DeferredToolPlaceholder",
+      "defer_loading": true
+     },
+     {
+      "name": "Write"
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system-reminder>\n(trimmed)\n</system-reminder>\n"
+       },
+       {
+        "type": "text",
+        "text": "Write a.txt.\n```e2e-script\n- write: {path: a.txt, content: hi}\n- result: {outcome: done, summary: wrote a.txt}\n```"
+       }
+      ]
+     },
+     {
+      "role": "system",
+      "content": "(trimmed)"
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "toolu_d35a32106f05bea627ead9aa",
+        "name": "Write",
+        "input": {
+         "file_path": "a.txt",
+         "content": "hi"
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "tool_use_id": "toolu_d35a32106f05bea627ead9aa",
+        "type": "tool_result",
+        "content": "File created successfully at: a.txt (file state is current in your context \u2014 no need to Read it back)"
+       }
+      ]
+     },
+     {
+      "role": "system",
+      "content": [
+       {
+        "type": "text",
+        "text": "<total_tokens>14999000 tokens left</total_tokens>\n\nUSD budget: $0.0001/$1; $0.9999 remaining"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v1/messages",
+   "query": "beta=true",
+   "headers": {
+    "content-type": "application/json",
+    "anthropic-beta": "interleaved-thinking-2025-05-14,context-management-2025-06-27,claude-code-20250219,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,thinking-display-updates-2026-08-18",
+    "anthropic-version": "2023-06-01"
+   },
+   "body": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 128000,
+    "stream": true,
+    "thinking": {
+     "type": "adaptive",
+     "display": "updates"
+    },
+    "output_config": {
+     "effort": "medium"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "system": [
+     {
+      "type": "text",
+      "text": "x-anthropic-billing-header: cc_version=2.1.358.c50; cc_entrypoint=sdk-py;"
+     },
+     {
+      "type": "text",
+      "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK."
+     },
+     {
+      "type": "text",
+      "text": "You are an engineer."
+     }
+    ],
+    "tools": [
+     {
+      "name": "Agent"
+     },
+     {
+      "name": "Bash"
+     },
+     {
+      "name": "Edit"
+     },
+     {
+      "name": "Glob"
+     },
+     {
+      "name": "Grep"
+     },
+     {
+      "name": "ListAgents"
+     },
+     {
+      "name": "Read"
+     },
+     {
+      "name": "ReportFindings"
+     },
+     {
+      "name": "ScheduleWakeup"
+     },
+     {
+      "name": "Skill"
+     },
+     {
+      "name": "StructuredOutput",
+      "input_schema": {
+       "additionalProperties": false,
+       "properties": {
+        "outcome": {
+         "description": "done: your part of this is finished, and the next step may start. blocked: you cannot finish it without a person -- an answer, a decision, or access.",
+         "enum": [
+          "done",
+          "blocked"
+         ],
+         "title": "Outcome",
+         "type": "string"
+        },
+        "summary": {
+         "description": "For the issue thread: what you did. If you are blocked, exactly what you need and from whom.",
+         "title": "Summary",
+         "type": "string"
+        }
+       },
+       "required": [
+        "outcome",
+        "summary"
+       ],
+       "title": "StepReport",
+       "type": "object"
+      }
+     },
+     {
+      "name": "ToolSearch"
+     },
+     {
+      "name": "Workflow"
+     },
+     {
+      "name": "DeferredToolPlaceholder",
+      "defer_loading": true
+     },
+     {
+      "name": "Write"
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system-reminder>\n(trimmed)\n</system-reminder>\n"
+       },
+       {
+        "type": "text",
+        "text": "Run it.\n```e2e-script\n- bash: echo hello-from-bash && git status --short && echo to-stderr 1>&2 && exit 3\n- result: {outcome: done, summary: ran it}\n```"
+       }
+      ]
+     },
+     {
+      "role": "system",
+      "content": [
+       {
+        "type": "text",
+        "text": "(trimmed)"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v1/messages",
+   "query": "beta=true",
+   "headers": {
+    "content-type": "application/json",
+    "anthropic-beta": "interleaved-thinking-2025-05-14,context-management-2025-06-27,claude-code-20250219,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,thinking-display-updates-2026-08-18",
+    "anthropic-version": "2023-06-01"
+   },
+   "body": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 128000,
+    "stream": true,
+    "thinking": {
+     "type": "adaptive",
+     "display": "updates"
+    },
+    "output_config": {
+     "effort": "medium"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "system": [
+     {
+      "type": "text",
+      "text": "x-anthropic-billing-header: cc_version=2.1.358.c50; cc_entrypoint=sdk-py;"
+     },
+     {
+      "type": "text",
+      "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK."
+     },
+     {
+      "type": "text",
+      "text": "You are an engineer."
+     }
+    ],
+    "tools": [
+     {
+      "name": "Agent"
+     },
+     {
+      "name": "Bash"
+     },
+     {
+      "name": "Edit"
+     },
+     {
+      "name": "Glob"
+     },
+     {
+      "name": "Grep"
+     },
+     {
+      "name": "ListAgents"
+     },
+     {
+      "name": "Read"
+     },
+     {
+      "name": "ReportFindings"
+     },
+     {
+      "name": "ScheduleWakeup"
+     },
+     {
+      "name": "Skill"
+     },
+     {
+      "name": "StructuredOutput",
+      "input_schema": {
+       "additionalProperties": false,
+       "properties": {
+        "outcome": {
+         "description": "done: your part of this is finished, and the next step may start. blocked: you cannot finish it without a person -- an answer, a decision, or access.",
+         "enum": [
+          "done",
+          "blocked"
+         ],
+         "title": "Outcome",
+         "type": "string"
+        },
+        "summary": {
+         "description": "For the issue thread: what you did. If you are blocked, exactly what you need and from whom.",
+         "title": "Summary",
+         "type": "string"
+        }
+       },
+       "required": [
+        "outcome",
+        "summary"
+       ],
+       "title": "StepReport",
+       "type": "object"
+      }
+     },
+     {
+      "name": "ToolSearch"
+     },
+     {
+      "name": "Workflow"
+     },
+     {
+      "name": "DeferredToolPlaceholder",
+      "defer_loading": true
+     },
+     {
+      "name": "Write"
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system-reminder>\n(trimmed)\n</system-reminder>\n"
+       },
+       {
+        "type": "text",
+        "text": "Run it.\n```e2e-script\n- bash: echo hello-from-bash && git status --short && echo to-stderr 1>&2 && exit 3\n- result: {outcome: done, summary: ran it}\n```"
+       }
+      ]
+     },
+     {
+      "role": "system",
+      "content": "(trimmed)"
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "toolu_ae42a3504f306d10d2213723",
+        "name": "Bash",
+        "input": {
+         "command": "echo hello-from-bash && git status --short && echo to-stderr 1>&2 && exit 3",
+         "description": "e2e script step"
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "content": "Exit code 3\nhello-from-bash\nto-stderr",
+        "is_error": true,
+        "tool_use_id": "toolu_ae42a3504f306d10d2213723"
+       }
+      ]
+     },
+     {
+      "role": "system",
+      "content": [
+       {
+        "type": "text",
+        "text": "<total_tokens>14999000 tokens left</total_tokens>\n\nUSD budget: $0.0001/$1; $0.9999 remaining"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v1/messages",
+   "query": "beta=true",
+   "headers": {
+    "content-type": "application/json",
+    "anthropic-beta": "interleaved-thinking-2025-05-14,context-management-2025-06-27,claude-code-20250219,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,thinking-display-updates-2026-08-18",
+    "anthropic-version": "2023-06-01"
+   },
+   "body": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 128000,
+    "stream": true,
+    "thinking": {
+     "type": "adaptive",
+     "display": "updates"
+    },
+    "output_config": {
+     "effort": "medium"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "system": [
+     {
+      "type": "text",
+      "text": "x-anthropic-billing-header: cc_version=2.1.358.c50; cc_entrypoint=sdk-py;"
+     },
+     {
+      "type": "text",
+      "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK."
+     },
+     {
+      "type": "text",
+      "text": "You are an engineer."
+     }
+    ],
+    "tools": [
+     {
+      "name": "Agent"
+     },
+     {
+      "name": "Bash"
+     },
+     {
+      "name": "Edit"
+     },
+     {
+      "name": "Glob"
+     },
+     {
+      "name": "Grep"
+     },
+     {
+      "name": "ListAgents"
+     },
+     {
+      "name": "Read"
+     },
+     {
+      "name": "ReportFindings"
+     },
+     {
+      "name": "ScheduleWakeup"
+     },
+     {
+      "name": "Skill"
+     },
+     {
+      "name": "StructuredOutput",
+      "input_schema": {
+       "additionalProperties": false,
+       "properties": {
+        "outcome": {
+         "description": "done: your part of this is finished, and the next step may start. blocked: you cannot finish it without a person -- an answer, a decision, or access.",
+         "enum": [
+          "done",
+          "blocked"
+         ],
+         "title": "Outcome",
+         "type": "string"
+        },
+        "summary": {
+         "description": "For the issue thread: what you did. If you are blocked, exactly what you need and from whom.",
+         "title": "Summary",
+         "type": "string"
+        }
+       },
+       "required": [
+        "outcome",
+        "summary"
+       ],
+       "title": "StepReport",
+       "type": "object"
+      }
+     },
+     {
+      "name": "ToolSearch"
+     },
+     {
+      "name": "Workflow"
+     },
+     {
+      "name": "DeferredToolPlaceholder",
+      "defer_loading": true
+     },
+     {
+      "name": "Write"
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system-reminder>\n(trimmed)\n</system-reminder>\n"
+       },
+       {
+        "type": "text",
+        "text": "Run it.\n```e2e-script\n- bash: echo hello-from-bash && git status --short && echo to-stderr 1>&2 && exit 3\n  cost: 0.0044\n- result: {outcome: done, summary: ran it}\n```"
+       }
+      ]
+     },
+     {
+      "role": "system",
+      "content": [
+       {
+        "type": "text",
+        "text": "(trimmed)"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v1/messages",
+   "query": "beta=true",
+   "headers": {
+    "content-type": "application/json",
+    "anthropic-beta": "interleaved-thinking-2025-05-14,context-management-2025-06-27,claude-code-20250219,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,thinking-display-updates-2026-08-18",
+    "anthropic-version": "2023-06-01"
+   },
+   "body": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 128000,
+    "stream": true,
+    "thinking": {
+     "type": "adaptive",
+     "display": "updates"
+    },
+    "output_config": {
+     "effort": "medium"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "system": [
+     {
+      "type": "text",
+      "text": "x-anthropic-billing-header: cc_version=2.1.358.ca4; cc_entrypoint=sdk-py;"
+     },
+     {
+      "type": "text",
+      "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK."
+     },
+     {
+      "type": "text",
+      "text": "You are an engineer."
+     }
+    ],
+    "tools": [
+     {
+      "name": "Agent"
+     },
+     {
+      "name": "Bash"
+     },
+     {
+      "name": "Edit"
+     },
+     {
+      "name": "Glob"
+     },
+     {
+      "name": "Grep"
+     },
+     {
+      "name": "ListAgents"
+     },
+     {
+      "name": "Read"
+     },
+     {
+      "name": "ReportFindings"
+     },
+     {
+      "name": "ScheduleWakeup"
+     },
+     {
+      "name": "Skill"
+     },
+     {
+      "name": "StructuredOutput",
+      "input_schema": {
+       "additionalProperties": false,
+       "properties": {
+        "outcome": {
+         "description": "done: your part of this is finished, and the next step may start. blocked: you cannot finish it without a person -- an answer, a decision, or access.",
+         "enum": [
+          "done",
+          "blocked"
+         ],
+         "title": "Outcome",
+         "type": "string"
+        },
+        "summary": {
+         "description": "For the issue thread: what you did. If you are blocked, exactly what you need and from whom.",
+         "title": "Summary",
+         "type": "string"
+        }
+       },
+       "required": [
+        "outcome",
+        "summary"
+       ],
+       "title": "StepReport",
+       "type": "object"
+      }
+     },
+     {
+      "name": "ToolSearch"
+     },
+     {
+      "name": "Workflow"
+     },
+     {
+      "name": "DeferredToolPlaceholder",
+      "defer_loading": true
+     },
+     {
+      "name": "Write"
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system-reminder>\n(trimmed)\n</system-reminder>\n"
+       },
+       {
+        "type": "text",
+        "text": "Read it.\n```e2e-script\n- fetch: {url: 'https://docs.example.com/page', prompt: 'What does it say?'}\n- result: {outcome: done, summary: read it}\n```"
+       }
+      ]
+     },
+     {
+      "role": "system",
+      "content": [
+       {
+        "type": "text",
+        "text": "(trimmed)"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v1/messages",
+   "query": "beta=true",
+   "headers": {
+    "content-type": "application/json",
+    "anthropic-beta": "interleaved-thinking-2025-05-14,context-management-2025-06-27,claude-code-20250219,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,thinking-display-updates-2026-08-18",
+    "anthropic-version": "2023-06-01"
+   },
+   "body": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 128000,
+    "stream": true,
+    "thinking": {
+     "type": "adaptive",
+     "display": "updates"
+    },
+    "output_config": {
+     "effort": "medium"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "system": [
+     {
+      "type": "text",
+      "text": "x-anthropic-billing-header: cc_version=2.1.358.ca4; cc_entrypoint=sdk-py;"
+     },
+     {
+      "type": "text",
+      "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK."
+     },
+     {
+      "type": "text",
+      "text": "You are an engineer."
+     }
+    ],
+    "tools": [
+     {
+      "name": "Agent"
+     },
+     {
+      "name": "Bash"
+     },
+     {
+      "name": "Edit"
+     },
+     {
+      "name": "Glob"
+     },
+     {
+      "name": "Grep"
+     },
+     {
+      "name": "ListAgents"
+     },
+     {
+      "name": "Read"
+     },
+     {
+      "name": "ReportFindings"
+     },
+     {
+      "name": "ScheduleWakeup"
+     },
+     {
+      "name": "Skill"
+     },
+     {
+      "name": "StructuredOutput",
+      "input_schema": {
+       "additionalProperties": false,
+       "properties": {
+        "outcome": {
+         "description": "done: your part of this is finished, and the next step may start. blocked: you cannot finish it without a person -- an answer, a decision, or access.",
+         "enum": [
+          "done",
+          "blocked"
+         ],
+         "title": "Outcome",
+         "type": "string"
+        },
+        "summary": {
+         "description": "For the issue thread: what you did. If you are blocked, exactly what you need and from whom.",
+         "title": "Summary",
+         "type": "string"
+        }
+       },
+       "required": [
+        "outcome",
+        "summary"
+       ],
+       "title": "StepReport",
+       "type": "object"
+      }
+     },
+     {
+      "name": "ToolSearch"
+     },
+     {
+      "name": "WebFetch",
+      "defer_loading": true
+     },
+     {
+      "name": "Workflow"
+     },
+     {
+      "name": "DeferredToolPlaceholder",
+      "defer_loading": true
+     },
+     {
+      "name": "Write"
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system-reminder>\n(trimmed)\n</system-reminder>\n"
+       },
+       {
+        "type": "text",
+        "text": "Read it.\n```e2e-script\n- fetch: {url: 'https://docs.example.com/page', prompt: 'What does it say?'}\n- result: {outcome: done, summary: read it}\n```"
+       }
+      ]
+     },
+     {
+      "role": "system",
+      "content": "(trimmed)"
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "toolu_d187bfe1d98da892dfc68f1a",
+        "name": "ToolSearch",
+        "input": {
+         "query": "select:WebFetch"
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "toolu_d187bfe1d98da892dfc68f1a",
+        "content": [
+         {
+          "type": "tool_reference",
+          "tool_name": "WebFetch"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": "Tool loaded."
+       }
+      ]
+     },
+     {
+      "role": "system",
+      "content": [
+       {
+        "type": "text",
+        "text": "<total_tokens>14999000 tokens left</total_tokens>\n\nUSD budget: $0.0001/$1; $0.9999 remaining"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v1/messages",
+   "query": "beta=true",
+   "headers": {
+    "content-type": "application/json",
+    "anthropic-beta": "interleaved-thinking-2025-05-14,context-management-2025-06-27,claude-code-20250219,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,thinking-display-updates-2026-08-18",
+    "anthropic-version": "2023-06-01"
+   },
+   "body": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 128000,
+    "stream": true,
+    "thinking": {
+     "type": "adaptive",
+     "display": "updates"
+    },
+    "output_config": {
+     "effort": "medium"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "system": [
+     {
+      "type": "text",
+      "text": "x-anthropic-billing-header: cc_version=2.1.358.ca4; cc_entrypoint=sdk-py;"
+     },
+     {
+      "type": "text",
+      "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK."
+     },
+     {
+      "type": "text",
+      "text": "You are an engineer."
+     }
+    ],
+    "tools": [
+     {
+      "name": "Agent"
+     },
+     {
+      "name": "Bash"
+     },
+     {
+      "name": "Edit"
+     },
+     {
+      "name": "Glob"
+     },
+     {
+      "name": "Grep"
+     },
+     {
+      "name": "ListAgents"
+     },
+     {
+      "name": "Read"
+     },
+     {
+      "name": "ReportFindings"
+     },
+     {
+      "name": "ScheduleWakeup"
+     },
+     {
+      "name": "Skill"
+     },
+     {
+      "name": "StructuredOutput",
+      "input_schema": {
+       "additionalProperties": false,
+       "properties": {
+        "outcome": {
+         "description": "done: your part of this is finished, and the next step may start. blocked: you cannot finish it without a person -- an answer, a decision, or access.",
+         "enum": [
+          "done",
+          "blocked"
+         ],
+         "title": "Outcome",
+         "type": "string"
+        },
+        "summary": {
+         "description": "For the issue thread: what you did. If you are blocked, exactly what you need and from whom.",
+         "title": "Summary",
+         "type": "string"
+        }
+       },
+       "required": [
+        "outcome",
+        "summary"
+       ],
+       "title": "StepReport",
+       "type": "object"
+      }
+     },
+     {
+      "name": "ToolSearch"
+     },
+     {
+      "name": "WebFetch",
+      "defer_loading": true
+     },
+     {
+      "name": "Workflow"
+     },
+     {
+      "name": "DeferredToolPlaceholder",
+      "defer_loading": true
+     },
+     {
+      "name": "Write"
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system-reminder>\n(trimmed)\n</system-reminder>\n"
+       },
+       {
+        "type": "text",
+        "text": "Read it.\n```e2e-script\n- fetch: {url: 'https://docs.example.com/page', prompt: 'What does it say?'}\n- result: {outcome: done, summary: read it}\n```"
+       }
+      ]
+     },
+     {
+      "role": "system",
+      "content": "(trimmed)"
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "toolu_d187bfe1d98da892dfc68f1a",
+        "name": "ToolSearch",
+        "input": {
+         "query": "select:WebFetch"
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "toolu_d187bfe1d98da892dfc68f1a",
+        "content": [
+         {
+          "type": "tool_reference",
+          "tool_name": "WebFetch"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": "Tool loaded."
+       }
+      ]
+     },
+     {
+      "role": "system",
+      "content": "<total_tokens>14999000 tokens left</total_tokens>\n\nUSD budget: $0.0001/$1; $0.9999 remaining"
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "toolu_b6fd1b094784da2af22bb346",
+        "name": "WebFetch",
+        "input": {
+         "url": "https://docs.example.com/page",
+         "prompt": "What does it say?"
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "content": "connect ECONNREFUSED 127.0.0.1:1",
+        "is_error": true,
+        "tool_use_id": "toolu_b6fd1b094784da2af22bb346"
+       }
+      ]
+     },
+     {
+      "role": "system",
+      "content": [
+       {
+        "type": "text",
+        "text": "<total_tokens>14999000 tokens left</total_tokens>\n\nUSD budget: $0.0002/$1; $0.9998 remaining"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

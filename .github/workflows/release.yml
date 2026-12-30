@@ -1,0 +1,209 @@
+name: release
+
+# Build + publish the images and the Helm chart to GHCR, where a new package is private until its
+# owner makes it public.
+# Triggered by a SemVer tag (e.g. v0.1.0) or run manually with a version input.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version for images + chart (SemVer, e.g. 0.1.0-dev)"
+        default: "0.1.0-dev"
+
+permissions:
+  contents: read
+
+env:
+  OWNER: ${{ github.repository_owner }}
+  # Keep the event that started the run out of the log and the artifacts (ci.yml says why).
+  BUILDX_METADATA_PROVENANCE: disabled
+  DOCKER_BUILD_RECORD_UPLOAD: false
+
+jobs:
+  # A release is built only from a commit that passes the gate CI runs on every push -- lint,
+  # types, the tests, the policy's tests, helm lint. Every job below waits for it, so a failure
+  # stops the release before anything is built or published. Until this, a tag built and
+  # published while CI ran separately and nothing waited for it.
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  prepare:
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        # Through the environment: written into the script, what someone types would run in it.
+        env:
+          TYPED: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "version=${TYPED}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Stamp the tag into every place a version is declared, so the images, the chart and the
+  # runtime all report the same thing. The committed values are development placeholders; the
+  # only source of truth for a release is the tag. The apps build at the same time, each
+  # from its own directory through docker-bake.hcl (docs/DESIGN.md#build-and-release).
+  images:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [operator, receiver, broker, runner-claude-agent]
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.app }}:${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      # pip bakes this into each installed distribution, and agentic_operator.common.version reads
+      # it back at runtime. Without it an image reports the committed placeholder forever. Every
+      # distribution's pyproject.toml, so no part of an image reports another version.
+      - name: Stamp the release version into every distribution
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          for file in $(git ls-files '*pyproject.toml'); do
+            if grep -q '^version = ' "$file"; then
+              sed -i "0,/^version = /s|^version = .*|version = \"${VERSION}\"|" "$file"
+            fi
+          done
+      - uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+      - uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4.2.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # amd64 only (typical cluster). To also publish arm64, set `linux/amd64,linux/arm64` here
+      # and add a `docker/setup-qemu-action` step (slower: arm64 builds run under emulation).
+      - name: Build and push the ${{ matrix.app }} image
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          CACHE: gha
+          REGISTRY: ghcr.io/${{ env.OWNER }}
+          TAG: ${{ needs.prepare.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        with:
+          source: .
+          files: docker-bake.hcl
+          targets: ${{ matrix.app }}
+          push: true
+          # No build record: buildx's, on GitHub Actions, embeds the push event -- the pusher's
+          # email, the commit message -- and a published image carries it with it.
+          provenance: false
+          set: ${{ matrix.app }}.platform=linux/amd64
+      - name: The image carries no build record
+        run: |
+          if docker buildx imagetools inspect --raw "$IMAGE" | grep -q attestation-manifest; then
+            echo "::error::${IMAGE} carries an attestation; a published image must carry none"
+            exit 1
+          fi
+      # Run the real image. No unit test can reach this chain -- build-arg -> ENV -> pip
+      # install -> the metadata pip actually recorded -> the resolution logic reading it back
+      # -- because every link only exists in a built image. v0.3.0-dev shipped tagged
+      # 0.3.0-dev while reporting 0.3.0.dev0 (PEP 440 normalisation), and __version__ is what
+      # the operator writes into status.operatorVersion on every CR it touches. A version a
+      # conversation claims it was processed by must be one you can `docker pull`.
+      # Also proves the image starts and the package imports at all, before the chart ships.
+      - name: The image must report the version it is tagged with
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          docker pull -q "$IMAGE" >/dev/null
+          got=$(docker run --rm --entrypoint python "$IMAGE" \
+                  -c "from agentic_operator.common.version import __version__; print(__version__)")
+          if [ "$got" != "$VERSION" ]; then
+            echo "::error::${IMAGE} reports '${got}' but is tagged '${VERSION}'"
+            exit 1
+          fi
+          echo "${IMAGE} reports ${got}"
+      # Check 4, on what was published: its app's own code and its parts', and nothing else.
+      - name: Check 4 on the published image
+        run: sh docker/check-image.sh "${{ matrix.app }}" "$IMAGE"
+
+  chart:
+    needs: [prepare, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      # Point the published chart at the images this run pushed: the committed registry is this
+      # project's, and a fork's release pushes to the fork's owner. Build-time only; not committed.
+      - name: Stamp the release version into the chart
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          sed -i "s|^version: .*|version: ${VERSION}|" deploy/chart/agentic-operator/Chart.yaml
+          sed -i "s|^appVersion: .*|appVersion: \"${VERSION}\"|" deploy/chart/agentic-operator/Chart.yaml
+      - name: Pin chart image registry to this owner
+        run: |
+          sed -i "s|registry: ghcr.io/agentic-operator|registry: ghcr.io/${OWNER}|" \
+            deploy/chart/agentic-operator/values.yaml
+      - name: Package + push chart (OCI)
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u ${{ github.actor }} --password-stdin
+          helm package deploy/chart/agentic-operator --version "$VERSION" --app-version "$VERSION"
+          helm push agentic-operator-*.tgz oci://ghcr.io/${OWNER}/charts
+
+  # Without this a consumer can only discover a release by being told about it: the chart
+  # registry has no listing, and an image-only release leaves the chart byte-identical, so
+  # diffing two charts shows nothing even when everything changed.
+  notes:
+    name: publish release notes
+    needs: [prepare, chart]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Publish the GitHub Release
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          # `version` is stripped of its leading v (the chart and pyproject need it that way),
+          # but the git tag and the UPGRADING heading both keep it. Using the bare version for
+          # either is the mistake that made this job's first run fail on both counts.
+          TAG="v${VERSION#v}"
+          # The section docs/UPGRADING.md already carries for this tag IS the release note:
+          # it is written for the person upgrading, and duplicating it would let the two drift.
+          notes=$(awk -v v="## ${TAG}" '
+            $0 == v {found=1; next}
+            found && /^## v/ {exit}
+            found {print}
+          ' docs/UPGRADING.md)
+          if [ -z "${notes//[[:space:]]/}" ]; then
+            notes="No entry in docs/UPGRADING.md for ${TAG}. See the commit log."
+            echo "::warning::${notes}"
+          fi
+          {
+            printf '%s\n\n---\n\n' "$notes"
+            printf '### Artifacts\n\n'
+            printf '```\nhelm pull oci://ghcr.io/%s/charts/agentic-operator --version %s\n```\n\n' \
+              "${OWNER}" "${VERSION#v}"
+            for app in operator receiver broker runner-claude-agent; do
+              printf -- '- `ghcr.io/%s/%s:%s`\n' "${OWNER}" "$app" "${VERSION}"
+            done
+          } > /tmp/notes.md
+          # A version with a suffix (-dev) is a prerelease. Any other is a release, which GitHub
+          # shows as the latest.
+          case "$VERSION" in *-*) prerelease=true ;; *) prerelease=false ;; esac
+          gh release create "${TAG}" --title "${TAG}" --notes-file /tmp/notes.md \
+            --prerelease="$prerelease" --verify-tag

@@ -1,0 +1,6 @@
+# The mocks' own dependencies, pinned to the versions the product pins (pyproject.toml).
+fastapi==0.138.0
+uvicorn[standard]==0.49.0
+httpx==0.29.0
+pydantic==2.13.4
+PyYAML==6.0.4
