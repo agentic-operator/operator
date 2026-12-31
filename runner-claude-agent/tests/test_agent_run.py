@@ -16,9 +16,11 @@ from typing import Any
 
 import pytest
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage
+from pydantic import BaseModel
 
 from agentic_operator.common import jobs
 from agentic_operator.models.crd import AgentRoleSpec
+from agentic_operator.models.plan import PlanProposal
 from agentic_operator.runner import main as runner
 from agentic_operator.runner.audit import Audit
 from agentic_operator.runner.report import StepReport
@@ -35,6 +37,10 @@ def _report(outcome: str, summary: str) -> tuple[str, dict[str, Any]]:
     return "StructuredOutput", {"outcome": outcome, "summary": summary}
 
 
+def _plan(**given: Any) -> tuple[str, dict[str, Any]]:
+    return "StructuredOutput", given
+
+
 def _load(tool: str) -> tuple[str, dict[str, Any]]:
     """The agent's search for a tool the CLI keeps out of its prompt until it is asked for."""
     return "ToolSearch", {"query": f"select:{tool}", "max_results": 1}
@@ -42,9 +48,11 @@ def _load(tool: str) -> tuple[str, dict[str, Any]]:
 
 def _run(tmp_path: Path, monkeypatch: Any, answers: list[Answer], prompt: str = "Do it.",
          tools: tuple[str, ...] | None = (), max_turns: int = 12, host: str = "127.0.0.1",
+         contract: type[BaseModel] = StepReport,
          **options: Any) -> tuple[list[str], ResultMessage, list[dict[str, Any]]]:
     """The run of a role that may use ``tools`` alone -- None: of one that does not say what it may
     use -- as a turn makes it: what the agent wrote, how the run ended, and the model's requests.
+    ``contract``: what it is to return, a step's report or a planner's plan.
     The gateway and the broker are at ``host``, as Kubernetes tells a pod where they are, and
     nothing answers at the web-fetch proxy. It fails after a minute, which a run that does not end
     would otherwise take from the whole suite."""
@@ -65,7 +73,7 @@ def _run(tmp_path: Path, monkeypatch: Any, answers: list[Answer], prompt: str = 
                     model=MODEL, gateway=runner.gateway.base_url(),
                     broker=runner.broker.base_url(), fetch_port="1", token="t",
                     key="not-a-key")),
-            StepReport.model_json_schema())
+            contract.model_json_schema())
         written, result = asyncio.run(asyncio.wait_for(
             runner._run_agent(prompt, ClaudeAgentOptions(**kwargs), Audit("none", {})), 60))
     assert result is not None
@@ -163,6 +171,28 @@ def test_a_role_without_options_reads_and_changes_nothing(tmp_path, monkeypatch)
                for part in message["content"] if part["type"] == "tool_result"]
     assert refused == [False, True, True, True]
     assert list(repo.iterdir()) == []
+
+
+def test_a_planner_is_held_to_its_steps(tmp_path, monkeypatch):
+    """It told its plan in the summary and left out the steps: taken as it was, the issue showed
+    a plan and none stood (#94). The CLI holds the answer to the schema and says what is missing,
+    so the planner gives its steps in the same turn."""
+    step = {"role": "engineer", "level": 1, "objective": "Build it."}
+    _, result, requests = _run(tmp_path, monkeypatch, [
+        [_plan(summary="One step: the engineer builds it.")],
+        [_plan(summary="The engineer builds it.", steps=[step])]], contract=PlanProposal)
+    assert result.structured_output == {"summary": "The engineer builds it.", "steps": [step]}
+    [refused] = [part for message in requests[-1]["messages"]
+                 if message["role"] == "user" and isinstance(message["content"], list)
+                 for part in message["content"] if part.get("is_error")]
+    assert "steps" in str(refused["content"])
+
+
+def test_a_planner_may_ask_instead(tmp_path, monkeypatch):
+    """An empty list is an answer: the planner that asks is not made to plan."""
+    asked = {"summary": "Which database?", "steps": []}
+    _, result, requests = _run(tmp_path, monkeypatch, [[_plan(**asked)]], contract=PlanProposal)
+    assert result.structured_output == asked and len(requests) == 1
 
 
 def test_a_path_in_the_issue_reads_no_file(tmp_path, monkeypatch):

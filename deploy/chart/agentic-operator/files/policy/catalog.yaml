@@ -12,7 +12,7 @@ states:
     description: The planner's turn is running.
   no-plan:
     kind: parked
-    description: No plan stands. The planner asked questions, or its plan was rejected or cut off.
+    description: No plan stands. The planner gave no steps, or its plan was rejected or cut off.
   plan-proposed:
     kind: parked
     description: A plan stands that nobody has approved or started.
@@ -65,7 +65,7 @@ events:
   questions-asked:
     kind: turn-outcome
     occurs-in: [planning]
-    description: The planner returned no steps; it is asking questions.
+    description: "The planner gave no steps: it has questions, or sees nothing to plan."
   plan-rejected:
     kind: turn-outcome
     occurs-in: [planning]

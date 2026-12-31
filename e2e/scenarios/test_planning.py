@@ -1,6 +1,6 @@
-"""S1-S3, S21, S22: a labelled issue gets a signed plan; a person's revision is the person's;
+"""S1-S3, S21, S22, S38: a labelled issue gets a signed plan; a person's revision is the person's;
 ``/go`` starts the plan; a revision the planner could not write shows the plan that stands; a
-long plan is shown whole."""
+long plan is shown whole; a plan told in words alone is none, and the issue says so."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pytest
 
 from agentic_operator.common import attribution
 from e2e.fixtures import FETCH_HOST
-from e2e.harness.plans import done, plan, probe, step
+from e2e.harness.plans import done, plan, probe, questions, step
 from e2e.harness.scenario import Scenario
 
 pytestmark = pytest.mark.mocked_only
@@ -160,3 +160,37 @@ def test_s22_a_long_plan_is_shown_whole(scenario: Scenario) -> None:
     assert scenario.turn(3)["outcome"] == "reported-done"
     ran = scenario.passed_turn(2)["step"]
     assert (ran.get("role"), ran.get("state")) == ("engineer", "done"), ran
+
+
+def test_s38_a_plan_told_in_words_alone_is_none_and_the_issue_says_so(scenario: Scenario) -> None:
+    """S38: the planner tells its plan in the summary and leaves out the steps. Claude Code
+    holds the answer to the plan's contract, so the planner is asked for them in the same turn.
+    It gives an empty list first: then there is no plan, however its text reads, and the comment
+    says so and that a comment goes to the planner. Asked again by a person, it leaves them out
+    once more, is asked again, and gives them: that plan waits for approval. Each turn costs
+    less than a cent, and its comment says how much."""
+    told = "Two steps. (1) engineer, level 1: write the notes. (2) reviewer, level 1: look."
+    in_words = {"result": {"summary": told}}
+    scenario.open("S38 a plan in words", [in_words, questions(told)])
+    first = scenario.turn(1)
+    said = str(_note(scenario, first["commentId"])["body"])
+    assert first["outcome"] == "questions-asked"
+    assert (f"{told}\n\n**There is no plan yet**, so there is nothing to approve or start.\n\n"
+            "A comment from a member or above sends it to the planner.") in said, said
+    assert scenario.status()["state"] == "no-plan"
+    with scenario.logged():
+        answered = [r for r in scenario.stack.model.requests(scenario.title)
+                    if r.get("status") == 200]
+        assert len(answered) == 2, "the planner was not asked again in the same turn"
+    # Each answer costs the mocked model's default, 0.0001 USD.
+    assert "_Spend this turn: ~0.00020 USD_" in said, said
+
+    scenario.ask("Plan it as those two steps.", [
+        in_words, plan(step("engineer", "Write the notes.", [done()]),
+                       step("reviewer", "Look.", [done()]))])
+    second = scenario.turn(2)
+    said = str(_note(scenario, second["commentId"])["body"])
+    assert second["outcome"] == "plan-written"
+    assert [role for role, _, _ in _steps(second["plan"])] == ["engineer", "reviewer"]
+    assert "**Plan**" in said and "There is no" not in said, said
+    assert scenario.status()["state"] == "plan-proposed"

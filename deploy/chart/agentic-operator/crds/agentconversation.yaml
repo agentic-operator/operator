@@ -365,9 +365,9 @@ spec:
                         so it is not treated as done; a comment resumes the same step.
                         TurnCapReached / BudgetExhausted: it ran out of turns or money.
                         PlanProposed: triage staffed the work; the plan is in the thread.
-                        AwaitingClarification: triage could not plan yet and asked questions
-                        in the thread -- or, after a finished plan, answered a comment without
-                        planning more. Nothing failed -- answer it and it continues.
+                        AwaitingClarification: triage gave no steps: it asked questions in the
+                        thread, saw nothing to plan, or answered a comment on a finished plan.
+                        Nothing failed -- answer it and it continues.
                         PlanRejected: triage produced a plan the operator refused, or no valid
                         plan at all; the reasons are in the thread and triage reads them on
                         its next turn.

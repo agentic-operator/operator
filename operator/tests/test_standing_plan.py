@@ -19,11 +19,14 @@ import pytest
 
 from agentic_operator.operator import main as op
 from agentic_operator.policy.opa import PolicyError
-from world import APPROVER, World, build, plan, plan_posted
+from test_metered_spend import _meter
+from world import APPROVER, World, build, plan, plan_posted, workspace
 
 STANDS = "**This plan still stands:**\n\n1. **engineer** L1 - step 1\n2. **engineer** L1 - step 2"
 GO_APPROVES = "The approval command `/go` from an approver or above approves the plan."
 COMMENT_REVISES = "A comment from a member or above sends it to the planner."
+RAISE_FIRST = ("This issue's budget is spent. Once it is raised (`budget.perIssueHardCap` on the "
+               "workspace):")
 
 
 def _revising(monkeypatch: Any, engine: Any, steps: list[dict[str, Any]] | None = None,
@@ -56,6 +59,34 @@ def test_a_turn_that_leaves_the_plan_standing_shows_it_and_what_go_does(
     assert STANDS in said, said
     assert GO_APPROVES in said and COMMENT_REVISES in said, said
     assert w.state == "plan-proposed"
+
+
+def _over_its_cap(monkeypatch: Any, engine: Any, **kw: Any) -> tuple[World, str]:
+    """The planner's turn to revise the plan ended with the issue's budget spent. Returns what
+    it said too."""
+    w = _revising(monkeypatch, engine, ws=workspace(
+        budget={"currency": "USD", "fxRate": 1.0, "perIssueHardCap": 0.002}), **kw)
+    _meter(monkeypatch, 0.0051)
+    w.turn_ends("budget-exhausted", comment="Read the code.")
+    [said] = w.said
+    return w, said
+
+
+def test_a_spent_budget_holds_back_the_moves_that_start_a_turn(monkeypatch, engine):
+    """No turn starts over the cap, whatever the flow says of a move. An approval starts none
+    here: it waits for nobody to raise the cap, and works at once."""
+    w, said = _over_its_cap(monkeypatch, engine)
+    assert f"{STANDS}\n\n{GO_APPROVES}\n\n{RAISE_FIRST}\n\n{COMMENT_REVISES}\n" in said, said
+    w.says("/go", by=APPROVER)
+    assert w.state == "plan-approved", w.said
+
+
+def test_a_spent_budget_holds_back_an_approval_that_starts_the_plan(monkeypatch, engine):
+    w, said = _over_its_cap(monkeypatch, engine, advance="automatic")
+    assert (f"{STANDS}\n\n{RAISE_FIRST}\n\nThe approval command `/go` from an approver or above "
+            f"starts the plan.\n{COMMENT_REVISES}\n") in said, said
+    w.says("/go", by=APPROVER)
+    assert w.state == "plan-proposed" and "**No turn started.**" in w.said[-1], w.said
 
 
 def test_go_then_approves_the_plan_the_thread_shows(monkeypatch, engine):

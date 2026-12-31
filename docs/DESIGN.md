@@ -84,8 +84,8 @@ The mechanism around the question is fixed, in `operator/decide.py`:
    write the move, then start the Job. A comment that fails to post writes nothing, so a lost
    "Plan approved" cannot let a later comment re-read the same command as new. A turn's own
    comment is posted when its Job has ended, before anything is decided on its outcome. A
-   planner turn that leaves a plan waiting for approval first asks the flow where its outcome
-   leads, to say in that comment what each move does there.
+   planner turn that wrote no plan first asks the flow where its outcome leads, to say in that
+   comment what each move does there.
 5. After a turn's outcome, ask again with `turn-ended`, in the state the outcome moved to. An
    automatic start that is refused therefore leaves the conversation parked, never running with
    nothing running.
@@ -156,6 +156,17 @@ it, not the contract. Every rule a plan must follow is in the schema's field des
 because a rule the planner meets only as a rejection costs a turn to learn. A rejected plan's
 reasons go back to it. It may not supply a step's order, model, state or spend -- one writer per
 field.
+
+**That there is no plan is said in the operator's words.** A planner may answer without one: it
+has questions, or sees nothing to do. It says so with an empty list of steps, and the list is a
+required field: when it could be left out, a planner told its plan in the summary alone, was taken to
+be asking, and people waited for a plan nobody held (#94). Required, a list left out is asked for in
+the same turn, since Claude Code holds the answer to the schema. What the summary says is still the
+model's, so under it, when a planning turn wrote no plan, the operator says what that leaves: the
+plan that still stands, or none, and what each move does from there. Once the issue has spent its
+budget, no turn starts before somebody raises it, so that stands before the moves that start one. A
+field of its own for questions was left out: it would be a second signal, and the two can contradict
+each other.
 
 **Steps are addressed by position.** A role may appear twice in a plan; looking a step up by
 role and level found the first of two every time.

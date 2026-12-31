@@ -33,6 +33,8 @@ def test_the_other_messages_are_translatable(marked):
         *messages.halted("why", "", stopped=True).split("\n\n")[::2],
         *messages.next_steps(guidance, "/go").split("\n"),
         messages.next_steps([], None),
+        *messages.next_steps(guidance, "/go", spent=True).split("\n\n"),
+        messages.no_plan("", has_one=False), messages.no_plan("", has_one=True),
         messages.merge_request_title("Expose metrics"),
         *messages.merge_request_ready("https://mr/1", "agentic/issue-7", False, "").split("\n\n"),
         messages.merge_request_ready("https://mr/1", "agentic/issue-7", True, "").split("\n\n")[0],

@@ -17,16 +17,13 @@ from __future__ import annotations
 
 import copy
 import logging
-from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
-import yaml
 
 from agentic_operator.models.events import Comment
 from agentic_operator.operator import decide
 from agentic_operator.operator import main as op
-from opa_server import POLICY, put_flow
 from world import (
     APPROVER,
     MEMBER,
@@ -328,25 +325,6 @@ def test_a_refused_label_does_not_open_the_door_to_older_comments(monkeypatch, e
 
 
 # --- who is still answered -----------------------------------------------------------------------
-
-
-@pytest.fixture
-def changed_flow(opa_url: str) -> Iterator[Callable[..., None]]:
-    """The default flow with some of its rules changed, by name, and others added: one an
-    organisation might write, and the operator loads. The default goes back after."""
-    default = (POLICY / "default-flow.yaml").read_text()
-
-    def put(changes: dict[str, dict[str, Any]], *more: dict[str, Any]) -> None:
-        flow = yaml.safe_load(default)
-        for name, change in changes.items():
-            [rule] = [t for t in flow["transitions"] if t["name"] == name]
-            rule.update(change)
-        flow["transitions"] += more
-        put_flow(opa_url, flow)
-        op.load_policy(opa_url)
-
-    yield put
-    put_flow(opa_url, yaml.safe_load(default))
 
 
 def test_a_colleague_is_answered_whosever_role_the_rule_rests_on(monkeypatch, engine,

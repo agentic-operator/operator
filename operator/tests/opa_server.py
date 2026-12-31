@@ -17,11 +17,12 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 POLICY = Path(os.environ.get("AGENTIC_POLICY_DIR")
               or Path(__file__).resolve().parents[2] / "deploy/chart/agentic-operator/files/policy")
@@ -89,3 +90,24 @@ def engine(opa_url: str) -> Any:
     from agentic_operator.operator import main
 
     return main.load_policy(opa_url)
+
+
+@pytest.fixture
+def changed_flow(opa_url: str) -> Iterator[Callable[..., None]]:
+    """The default flow with some of its rules changed, by name, and others added: one an
+    organisation might write, and the operator loads. The default goes back after."""
+    from agentic_operator.operator import main
+
+    default = (POLICY / "default-flow.yaml").read_text()
+
+    def put(changes: dict[str, dict[str, Any]], *more: dict[str, Any]) -> None:
+        flow = yaml.safe_load(default)
+        for name, change in changes.items():
+            [rule] = [t for t in flow["transitions"] if t["name"] == name]
+            rule.update(change)
+        flow["transitions"] += more
+        put_flow(opa_url, flow)
+        main.load_policy(opa_url)
+
+    yield put
+    put_flow(opa_url, yaml.safe_load(default))

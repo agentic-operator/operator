@@ -283,6 +283,13 @@ def test_a_turn_the_cap_stopped_shows_the_issues_spend_against_its_cap(monkeypat
     assert w.status.last_turn is not None and w.status.last_turn.spend.amount == 0.0051
 
 
+def test_a_turn_below_a_cent_says_what_it_spent(monkeypatch, engine):
+    """0.0049 read "~0.00 USD": the same as a turn that cost nothing (#95)."""
+    w, _ = _launched(monkeypatch, engine, 0.10, 0.10, 0.1049)
+    w.turn_ends("reported-done", comment="Exposed the metrics.")
+    assert "_Spend this turn: ~0.0049 USD_" in _turn_comment(w)
+
+
 def test_only_a_turn_the_cap_stopped_shows_the_cap(monkeypatch, engine):
     """Any other turn says what it spent and nothing of the cap: a cap line under every turn
     would bury the one that matters."""

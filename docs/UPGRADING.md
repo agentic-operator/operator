@@ -5,6 +5,21 @@ The procedure for every upgrade is the README's [Upgrade](../README.md#upgrade).
 
 Each section is also that release's notes on GitHub, which is why its links are whole addresses.
 
+## v0.30.1
+
+Nothing to change. As at every upgrade, rebuild your own runtimes' images, now
+`FROM ghcr.io/agentic-operator/runner-claude-agent:0.30.1`.
+
+- **The issue says when there is no plan.** A planner could tell its plan in words and leave out
+  its steps: the comment read like a plan, none stood, and the approval command only had the issue
+  planned again. The planner is now asked for its steps in the same turn. If a planning turn still
+  leaves no plan, its comment says under the planner's text "There is no plan yet" or, after a
+  finished one, "There is no new plan", and what a comment does from there. A plan that waits for
+  approval is shown again, as before. If the issue's budget is spent, the comment says which moves
+  wait until it is raised. Your planner's prompt can stay as it is.
+- **A turn that cost less than a cent says how much**, such as `~0.0049 USD`. It read `~0.00 USD`, as
+  a turn that cost nothing does.
+
 ## v0.30.0
 
 The first public release. If you are new, start with the README's
