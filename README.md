@@ -621,8 +621,8 @@ spec:
   one in the examples can read the code and change nothing; if yours may edit files or run commands,
   set its `capabilities.scm` to `read`, or it can push before anybody approved.
 - A plan's steps are checked before it stands: each must name an existing role at a level it
-  offers. A rejected plan's reasons go back to the planner. A revision that writes no plan
-  leaves the one that stood, and that turn's comment shows it, with what each move does.
+  offers. A rejected plan's reasons go back to the planner. A planning turn that writes no plan
+  says what that leaves -- the plan that stood, shown again, or none -- and what each move does.
 
 #### Levels and models
 
@@ -1080,7 +1080,7 @@ the [authority](#authority) the workspace maps their role on the tracker to.
 
 | You see | It means | You do |
 |---|---|---|
-| the planner's questions | it cannot plan the issue yet | answer them in a comment |
+| **There is no plan yet** -- or, after a finished plan, **There is no new plan** -- under the planner's turn | the planner has questions, sees nothing to do, or its plan was rejected or cut off. There is nothing to approve, even where its text reads like a plan | answer in a comment, which goes to the planner. If it says the budget is spent, that has to be raised first |
 | a plan | the steps it would staff | with an approval command, an approver comments it; any other comment revises the plan. Without one, a member's comment starts it |
 | **This plan still stands:** under the planner's turn | asked to revise, the planner wrote no new plan -- it was rejected, asked a question, or ran out of turns or money -- so the plan shown is the one a person's next move acts on, and the lines below it say what each move does | approve it, or comment to send it back to the planner |
 | **Plan approved.** | spending is authorised | with `advance: onComment`, comment to start the first step; with `automatic`, it has started |
@@ -1137,7 +1137,7 @@ The first lists every conversation, with its `STATE`, the `TRANSITION` that led 
 | `StepBlocked` | the step's agent cannot finish without a person; what it needs is in the thread |
 | `StepOutcomeUnknown` | the step's agent did not say whether it is done, so it is not treated as done |
 | `PlanProposed` | the planner's plan is in the thread |
-| `AwaitingClarification` | the planner asked questions, or answered a comment on a finished plan without planning more |
+| `AwaitingClarification` | the planner gave no steps: it asked questions, saw nothing to plan, or answered a comment on a finished plan |
 | `PlanRejected` | the plan failed the operator's checks, or no valid plan came back; the reasons are in the thread |
 | `PlanApproved` | an approver approved the plan |
 | `TurnCapReached`, `BudgetExhausted` | the turn ran out of turns or money |
@@ -1243,7 +1243,7 @@ the runner's technical log: `an audit record could not be written`, with the err
 | a conversation, nothing running | `STATE`, `waitingFor`, and its decision lines | it is waiting for someone, or the request was refused |
 | a comment, no answer | the conversation's decision lines, and the receiver's log | `refuse`, with the `role` `none`: the map grades the `actor` `none`, or leaves their role out ([Authority](#authority)). `turn-in-progress`: the next turn reads it, if a `member` or above wrote it. In the receiver's log, `an internal note wakes nothing` |
 | a turn lost after an hour | `kubectl describe job` | the role's ServiceAccount is not one the chart creates (#29) |
-| a turn ended, no comment, `PHASE` still `Running` | `status.message`, and the operator's log: `could not post the turn's comment` | the tracker refused the comment, the signing key could not be read, or -- `PolicyError` -- the decision policy did not answer a planner turn that left a plan waiting, whose comment says what each move does. The turn's outcome waits for it, and the operator tries again within five minutes; if the tracker keeps refusing, fix what it names |
+| a turn ended, no comment, `PHASE` still `Running` | `status.message`, and the operator's log: `could not post the turn's comment` | the tracker refused the comment, the signing key could not be read, or -- `PolicyError` -- the decision policy did not answer a planner turn that wrote no plan, whose comment says what each move does. The turn's outcome waits for it, and the operator tries again within five minutes; if the tracker keeps refusing, fix what it names |
 | **The work stopped.** quotes `git clone` and `error: 502` | the broker's log: `refused`, with a `reason` | `code-host-unreachable`: a code host on a private network needs a policy of yours ([Network](#network)) |
 | `STATE` is `failed` | the issue's **The work stopped.**, `status.message`, its conditions | a turn broke -- the comment says how: memory, eviction, deadline or an error -- or a comment was edited; close and reopen the issue |
 | **The work stopped.** quotes `may not ask the code host for <name>` | the runner image's git version | a `runner.image` whose git asks for something this release's broker does not allow yet: use the release's own runner image |
@@ -1449,7 +1449,7 @@ The vocabulary a flow is written in. A flow may use these names and no others.
 |---|---|---|
 | `new` | initial | Created; no turn has run. |
 | `planning` | running | The planner's turn is running. |
-| `no-plan` | parked | No plan stands. The planner asked questions, or its plan was rejected or cut off. |
+| `no-plan` | parked | No plan stands. The planner gave no steps, or its plan was rejected or cut off. |
 | `plan-proposed` | parked | A plan stands that nobody has approved or started. |
 | `plan-approved` | parked | A plan stands that an approver approved; not started. |
 | `step-running` | running | A plan step's turn is running. |
@@ -1467,7 +1467,7 @@ The vocabulary a flow is written in. A flow may use these names and no others.
 | `commented` | person | any | A person commented, with anything but the approval command. |
 | `approval-command` | person | any, when `approval` is `required` | A person commented exactly the workspace's approval command. |
 | `plan-written` | turn-outcome | `planning` | The planner returned a valid plan. It replaces any plan that stood, and clears any approval of it. |
-| `questions-asked` | turn-outcome | `planning` | The planner returned no steps; it is asking questions. |
+| `questions-asked` | turn-outcome | `planning` | The planner gave no steps: it has questions, or sees nothing to plan. |
 | `plan-rejected` | turn-outcome | `planning` | The planner's plan failed the operator's checks, or the model never produced a valid one. Any plan that stood is unchanged. |
 | `reported-done` | turn-outcome | `step-running` | The step's agent said its part is done. |
 | `reported-blocked` | turn-outcome | `step-running` | The step's agent said it cannot finish without a person. |

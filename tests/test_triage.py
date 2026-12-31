@@ -69,6 +69,13 @@ def test_questions_instead_of_a_plan_are_not_a_failure():
     assert reasons == [] and plan is not None and not plan.is_proposed
 
 
+def test_a_plan_told_without_its_steps_is_refused_for_them():
+    """Taken, it read as questions: the issue showed a plan in words, and none stood (#94). An
+    empty list is an answer the planner gave; no list is a field it forgot."""
+    plan, reasons = _read({"summary": "Two steps: build it, then have it reviewed."})
+    assert plan is None and [r.split(":")[0] for r in reasons] == ["steps"], reasons
+
+
 def test_a_plan_naming_a_role_that_does_not_exist_is_refused():
     _, reasons = _read({"summary": "s", "steps": [{"role": "ghost", "level": 1, "objective": "x"}]})
     assert any("ghost" in r for r in reasons)
@@ -243,5 +250,6 @@ def test_the_schema_handed_to_the_provider_is_the_one_we_validate_against():
 
     # and the schema really does describe what unacceptable() enforces
     assert schema["additionalProperties"] is False
+    assert set(schema["required"]) == {"summary", "steps"}
     step = schema["$defs"]["PlanStepProposal"]
     assert set(step["required"]) == {"role", "level", "objective"}

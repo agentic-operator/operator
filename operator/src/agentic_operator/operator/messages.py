@@ -30,8 +30,9 @@ def turn_comment(
     any marker-shaped line in it goes before ours is added -- two markers would make the comment
     ambiguous. ``pushed``: the commit and the branch the broker saw this turn's push move, in
     the operator's words, beside the agent's (#35). A bare commit id, which the code host links.
-    ``plan``: the plan the turn proposes, whole (``proposed``), or the one still standing
-    (``still_standing``) -- outside the bound on the agent's text, so it is never cut.
+    ``plan``: the plan the turn proposes, whole (``proposed``), the one still standing
+    (``still_standing``), or that there is none (``no_plan``) -- outside the bound on the agent's
+    text, so it is never cut.
     ``amount``: the turn's share of the model gateway's count; None when the gateway could not
     be read as the turn ended. ``capped``: for a turn the cap stopped, what the issue has spent
     and its cap, by the gateway's count -- amounts that tell spent from cap, and never
@@ -57,8 +58,8 @@ def turn_comment(
         ).format(amount=shown_amount(amount), spent=shown_amount(spent),
                  cap=shown_amount(cap), currency=currency))
     else:
-        lines.append(_("_Spend this turn: ~{amount:.2f} {currency}_").format(
-            amount=amount, currency=currency))
+        lines.append(_("_Spend this turn: ~{amount} {currency}_").format(
+            amount=shown_amount(amount), currency=currency))
     return "\n".join(lines)
 
 
@@ -88,6 +89,16 @@ def still_standing(steps: Sequence[PlanStep], after: str) -> str:
     flow: so an approval approves the plan the thread shows."""
     shown = plan_text(steps, _("**This plan still stands:**"))
     return "\n\n".join(part for part in (shown, after) if part)
+
+
+def no_plan(after: str, has_one: bool) -> str:
+    """That a planning turn wrote no plan, and what each move does from there, from the flow. The
+    planner's own text may read as a plan, so it is said whatever that text says (#94).
+    ``has_one``: the conversation holds a plan already, approved, under way or finished. Then only
+    a new one is missing: there may be a step to start or resume."""
+    said = (_("**There is no new plan.**") if has_one
+            else _("**There is no plan yet**, so there is nothing to approve or start."))
+    return "\n\n".join(part for part in (said, after) if part)
 
 
 def thread_edited(count: int, ids: str) -> str:
@@ -139,8 +150,11 @@ def _effect(run: str | None, to: str | None) -> str:
     return by_state.get(str(to), _("moves it to {state}").format(state=to))
 
 
-def next_steps(guidance: Sequence[Mapping[str, Any]], command: str | None) -> str:
-    """What a person can do next, one sentence per move, from the policy's guidance."""
+def next_steps(guidance: Sequence[Mapping[str, Any]], command: str | None,
+               spent: bool = False) -> str:
+    """What a person can do next, one sentence per move, from the policy's guidance. ``spent``:
+    the issue has spent its budget, so the moves that start a turn come after what has to happen
+    first: until somebody raises it, none starts (``not_started``)."""
     if not guidance:
         return _("Nothing a person does moves this conversation on.")
     moves: dict[tuple[Any, ...], list[str]] = {}
@@ -152,13 +166,18 @@ def next_steps(guidance: Sequence[Mapping[str, Any]], command: str | None) -> st
         "approver": _(" from an approver or above"),
         "owner": _(" from an owner"),
     }
-    lines = []
+    lines: list[str] = []
+    held: list[str] = []
     for (_rule, requires, run, to), events in moves.items():
         who = whom.get(str(requires), "") if requires else ""
         line = _("{acts}{who} {effect}.").format(
             acts=_acts(events, command), who=who, effect=_effect(run, to))
-        lines.append(line[:1].upper() + line[1:])
-    return "\n".join(lines)
+        (held if spent and run else lines).append(line[:1].upper() + line[1:])
+    parts = ["\n".join(lines)]
+    if held:
+        parts += [_("This issue's budget is spent. Once it is raised (`budget.perIssueHardCap` on "
+                    "the workspace):"), "\n".join(held)]
+    return "\n\n".join(part for part in parts if part)
 
 
 def approved(starting: bool, after: str) -> str:

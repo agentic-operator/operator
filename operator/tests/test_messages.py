@@ -64,6 +64,21 @@ def test_guidance_says_what_each_move_needs_and_does():
     ]
 
 
+def test_a_spent_budget_stands_before_the_moves_that_start_a_turn():
+    """And only before those: the approval here starts none, so nobody has to wait with it."""
+    guidance = [
+        {"event": "approval-command", "rule": "approve", "requires": "approver",
+         "to": "plan-approved"},
+        {"event": "commented", "rule": "revise", "requires": "member", "run": "planner"},
+    ]
+    assert messages.next_steps(guidance, "/go", spent=True).split("\n\n") == [
+        "The approval command `/go` from an approver or above approves the plan.",
+        "This issue's budget is spent. Once it is raised (`budget.perIssueHardCap` on the "
+        "workspace):",
+        "A comment from a member or above sends it to the planner.",
+    ]
+
+
 def test_nothing_to_do_is_said_plainly():
     assert messages.next_steps([], None) == "Nothing a person does moves this conversation on."
 

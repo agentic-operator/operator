@@ -18,8 +18,8 @@ comment that fails to post records nothing, and the next wake asks again. Record
 lost announcement would let a later comment re-read the same approval command as a new one.
 The merge request a completed plan opens is the same: opened, then recorded. So is a turn's
 own comment, which its runner reports and the operator posts (``post_turn_comment``), before
-anything is decided on the turn's outcome -- a planner turn that leaves a plan waiting for
-approval asks only where its outcome leads, to say so in that comment.
+anything is decided on the turn's outcome -- a planner turn that wrote no plan asks only where
+its outcome leads, to say in that comment what a person can do there.
 """
 
 from __future__ import annotations
@@ -717,7 +717,7 @@ class _Step:
             push = status.last_push
             pushed = push.commit if now.pushed and push and push.turn == now.turn else None
             comment_id = self.tracker.say(
-                self.turn_comment(now, given, pushed, self.plan_shown(status, now), spent))
+                self.turn_comment(now, given, pushed, self.plan_shown(status, now, spent), spent))
         except Exception as exc:
             log.error("could not post the turn's comment; the next wake tries again", extra={
                 "context": {"conversation": self.name, "turn": report.turn,
@@ -779,30 +779,35 @@ class _Step:
                                     body=body, key=self.tracker.key())
         return f"{body}\n\n{marker}"
 
-    def plan_shown(self, status: AgentConversationStatus, report: TurnReport) -> str | None:
-        """The plan a turn's comment shows: the one the turn writes, whole -- the one the
-        conversation takes (``apply.written_plan``) -- or, when it writes none, the one
-        still standing."""
+    def plan_shown(self, status: AgentConversationStatus, report: TurnReport,
+                   spent: float | None = None) -> str | None:
+        """What a turn's comment says of the plan: the one the turn writes, whole -- the one the
+        conversation takes (``apply.written_plan``) -- or, for a planning turn that writes
+        none, what that leaves. A step's turn changes no plan, and says nothing of it.
+        ``spent``: the issue's spend by the gateway's count."""
         written = apply.written_plan(report)
         if written:
             return messages.proposed(written)
-        return self.still_standing(status, report)
+        return self.left_by_planner(status, report, spent) if report.step is None else None
 
-    def still_standing(self, status: AgentConversationStatus, report: TurnReport) -> str | None:
-        """The plan a person's next move acts on, and what each move does with it, for a turn
-        that proposes none (``plan_shown``): when a plan waiting for approval stands, and the
-        turn's outcome leaves the conversation waiting for a person. The flow says where
+    def left_by_planner(self, status: AgentConversationStatus, report: TurnReport,
+                        spent: float | None) -> str | None:
+        """What a planning turn that wrote no plan leaves to a person: the plan still waiting for
+        approval, or that there is none -- and what each move does from there. Only when
+        the turn's outcome leaves the conversation waiting for a person. The flow says where
         the outcome leads, asked before the decision: the turn's comment is posted before
         anything follows from it. A flow that cannot be asked -- where it leads, or what each
         move does there -- holds the comment, as a tracker that refuses it does."""
-        if plan_of(status) != "proposed":
-            return None
         state = status.state or self.policy.initial
         answer = self.policy.opa.decide(state, report.outcome,
                                         facts_of(status, self.ws, self.workflow))
         if answer["outcome"] != "move" or self.policy.kind(str(answer["to"])) != "parked":
             return None
-        return messages.still_standing(status.plan, self.moves(status, str(answer["to"])))
+        after = self.moves(status, str(answer["to"]), _cap_reached(report, spent, self.ws))
+        plan = plan_of(status)
+        if plan == "proposed":
+            return messages.still_standing(status.plan, after)
+        return messages.no_plan(after, has_one=plan != "none")
 
     def current(self, turn: int) -> tuple[TurnReport | None, AgentConversationStatus]:
         """The conversation's report for ``turn`` as it stands now -- None if it holds another
@@ -949,11 +954,12 @@ class _Step:
         except PolicyError:
             return ""
 
-    def moves(self, status: AgentConversationStatus, state: str) -> str:
-        """What a person can do from ``state``, from the flow's guidance. Raises PolicyError
-        when the flow cannot say."""
+    def moves(self, status: AgentConversationStatus, state: str, spent: bool = False) -> str:
+        """What a person can do from ``state``, from the flow's guidance; ``spent``: with the
+        issue's cap reached, which is not the flow's. Raises PolicyError when the flow cannot
+        say."""
         guidance = self.policy.opa.guidance(state, facts_of(status, self.ws, self.workflow))
-        return messages.next_steps(guidance, self.ws.triage.approval_command)
+        return messages.next_steps(guidance, self.ws.triage.approval_command, spent)
 
     def waiting(self, status: AgentConversationStatus, answer: Mapping[str, Any]) -> str | None:
         """For a parked conversation with nothing else to say: what moves it on."""
@@ -1047,6 +1053,15 @@ def _capped(report: TurnReport, spent: float | None,
     if report.outcome != "budget-exhausted" or spent is None or cap is None:
         return None
     return spent, cap
+
+
+def _cap_reached(report: TurnReport, spent: float | None, ws: AgentWorkspaceSpec) -> bool:
+    """Whether the issue has spent its cap, so that no turn starts before somebody raises it
+    (``NotStarted``): by the gateway's count, or, with that unread, by how the turn ended."""
+    cap = ws.budget.per_issue_hard_cap
+    if cap is None:
+        return False
+    return report.outcome == "budget-exhausted" if spent is None else spent >= cap
 
 
 def _spent(report: TurnReport, amount: float | None) -> TurnReport:

@@ -69,13 +69,17 @@ class PlanProposal(_Strict):
     the model always returns an object, so that state has to be expressible -- and it is:
     ``steps`` empty. That reuses the routing rule the operator already applies (no plan ->
     triage runs again) instead of adding a second signal that could contradict it.
+
+    ``steps`` is required, so that empty is an answer the model gave and not a field it left
+    out: a planner told its plan in ``summary`` alone, and was taken to be asking (#94).
     """
 
     # Prose for the issue thread. When `steps` is empty this carries the questions.
     summary: str = Field(
         max_length=4000,
-        description="For the issue thread. With steps, the plan in a few sentences; with no "
-        "steps, the questions that must be answered before the work can be planned.",
+        description="For the issue thread. With steps, what they add up to, in a few sentences: "
+        "each step is shown below it. With no steps, the questions that must be answered before "
+        "the work can be planned, or why there is nothing to plan.",
     )
     complexity: int | None = Field(
         default=None, ge=1, le=3,
@@ -84,9 +88,10 @@ class PlanProposal(_Strict):
     # A role may appear in several steps, at the same level or another: steps are addressed by
     # their position, never by their role and level.
     steps: list[PlanStepProposal] = Field(
-        default_factory=list, max_length=10,
-        description="The steps, in the order they run; at most 10. Leave it empty to ask "
-        "questions instead of planning. A role may appear in more than one step.",
+        max_length=10,
+        description="The steps, in the order they run; at most 10. This list is the plan: a step "
+        "told only in the summary never runs. Give an empty list to ask questions instead, or "
+        "when there is nothing to plan. A role may appear in more than one step.",
     )
 
     @property

@@ -41,11 +41,12 @@ def test_s11_the_budget_cap_stops_a_turn_and_the_next(scenario_on: Callable[[str
     and the next is refused, 429: Claude Code, given no budget of its own, retries it, gives up
     and ends the turn in error, and the runner asks the gateway, which says the cap. The
     conversation records the gateway's count; the comment says only why, in the gateway's
-    amounts, which tell spent from cap, and so does the reply to the next comment. Closed and
-    reopened, the issue is still past its cap, and its reopened conversation starts no
-    turn: it is refused at once, not by the model gateway once a turn has started -- the gateway
-    has not listed the issue's key again yet when the operator decides. Raised, the cap lets the
-    work plan."""
+    amounts, which tell spent from cap, and so does the reply to the next comment. The planner
+    was stopped before it planned: the comment says that there is no plan, and that the budget
+    has to be raised before a comment gets one. Closed and reopened, the issue is still past its
+    cap, and its reopened conversation starts no turn: it is refused at once, not by the model
+    gateway once a turn has started -- the gateway has not listed the issue's key again yet when
+    the operator decides. Raised, the cap lets the work plan."""
     scenario = scenario_on("budget")
     scenario.open("S11 the budget cap", [{"bash": "true", "cost": 0.0044},
                                          plan(step("engineer", "Write.", [done()]))])
@@ -58,6 +59,10 @@ def test_s11_the_budget_cap_stops_a_turn_and_the_next(scenario_on: Callable[[str
     assert "This issue has spent 0.0044 of its 0.0020 USD budget" in comment, comment
     assert "(the agent produced no text output)" not in comment
     assert "no structured plan" not in comment
+    assert ("**There is no plan yet**, so there is nothing to approve or start.\n\n"
+            "This issue's budget is spent. Once it is raised (`budget.perIssueHardCap` on the "
+            "workspace):\n\nA comment from a member or above sends it to the planner."
+            ) in comment, comment
     asked = scenario.comment("Please go on.")
     refused = scenario.note("**No turn started.**", after=asked)
     assert "0.0044 of its 0.0020 USD" in refused["body"], refused["body"]
