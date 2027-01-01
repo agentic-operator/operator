@@ -795,14 +795,16 @@ run from the SDK, and the issue comment is only the agent's own summary. At a wo
   them is a boundary like RBAC. So is who can write an AgentWorkspace: it names which Secret of
   its namespace the operator sends to which host -- the tracker token to the tracker's
   `baseUrl` as soon as the workspace is checked, the code host's on a turn.
-- **A push runs the project's CI** (#73: known, a guard of the operator's own not designed yet).
-  The pod's network is closed, the pipeline's is not: a push starts the pipeline its branch holds,
-  which the agent may have written, before anyone has looked at it, on the project's runners, with
-  the CI variables an unprotected branch gets and a job token that acts for the code host token's
-  account. Whoever may push a branch has that reach; the agent, which acts on the words of the
-  tracker's people, has it too. The guard is the project's own: variables and runners marked
-  protected (README.md#your-projects-ci). A pipeline file kept in another project is not enough by
-  itself: its jobs still run the code on the branch. The operator holds no pipeline back.
+- **A push runs the project's CI**, and guarding that is the job of the project's owner on the code
+  host, not the operator's. The pod's network is closed, the pipeline's is not: a push starts the
+  pipeline its branch holds, which the agent may have written, before anyone has looked at it, on
+  the project's runners, with the CI variables an unprotected branch gets and a job token that acts
+  for the code host token's account. Whoever may push a branch has that reach; the agent, which acts
+  on the words of the tracker's people, has it too. One guard covers both, and only the project can
+  set it: variables and runners marked protected (README.md#your-projects-ci). A pipeline file kept
+  in another project is not enough by itself: its jobs still run the code on the branch. The
+  operator holds no pipeline back: that would guard against the agents alone, and leave their work
+  unchecked until a person let the pipeline run.
 - **The receiver** is the only public component, and never calls the tracker. Until a webhook's
   signature has been checked anyone may be asking, so by then it has read no body over 25 MiB, the
   most GitLab or GitHub sends; has given one answer for every workspace that takes no webhook, its
