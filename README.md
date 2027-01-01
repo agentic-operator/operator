@@ -398,9 +398,11 @@ receiver:
 ### Your project's CI
 
 What an agent pushes, your CI runs: before anyone has looked at it, as with a person's branch, and
-by the pipeline file on that branch, which an agent that may write files may have changed (#73).
-So an agent also reaches what a job on its branch does: the CI variables the job gets, its job
-token, and the network its runner is on. Guard these before you label the first issue. On GitLab:
+by the pipeline file on that branch, which an agent that may write files may have changed. So an
+agent also reaches what a job on its branch does: the CI variables the job gets, its job token, and
+the network its runner is on. Guarding these is up to the project's owner on the code host, against
+an agent as against anyone who may push a branch: the operator holds no pipeline back. Do it before
+you label the first issue. On GitLab:
 
 - tick "Protect variable" on every CI variable that holds a secret;
 - tick "Protected" on every runner that holds credentials or reaches an internal network;
@@ -1322,8 +1324,8 @@ kubectl get awspace,aconv -n agentic-system -o name |
   whether a turn pushed is the broker's record. No token in the pod is taken by the API server, and
   the code host's and the tracker's tokens and the comment-signing key are not in it: the broker
   clones and pushes, the operator reads the issue for each turn and posts its comment.
-- **What your CI reaches** (#73): it runs what an agent pushes. The operator holds no pipeline back:
-  guard them in the project ([Your project's CI](#your-projects-ci)).
+- **What your CI reaches**: it runs what an agent pushes. The operator holds no pipeline back:
+  guarding them is up to the project's owner ([Your project's CI](#your-projects-ci)).
 
 ### What leaves the cluster
 
@@ -1408,8 +1410,6 @@ takes them elsewhere. What your LLM provider does with what it gets is between y
 
 Not closed yet, and what you can do about each meanwhile, where there is something:
 
-- **Your CI runs what an agent pushes** (#73), before anyone has looked at it.
-  [Guard it](#your-projects-ci).
 - **An agent that may write files may be able to run commands** in its pod, `Bash` or not, through
   files in the checkout that its tools obey: the repository's `.claude/settings.json` (#30) and git's
   hooks (#55). Its pod still holds none of your keys and reaches nothing more.
